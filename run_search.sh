@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-#
-# run_search.sh — prompt for a search term, trigger a search/download
-# batch against the arXiv downloader API, print status-check commands,
-# then block and poll until every queued download in this batch has
-# actually finished (completed or failed), logging each as it lands.
-#
-# Only one search may run at a time per LOCK_FILE. A second invocation
-# started while this one is still polling refuses to run rather than
-# queuing a second batch or overlapping progress output.
-#
-# Usage:
-#   ./run_search.sh                  # prompts for host/port/query interactively
-#   ./run_search.sh "my query"       # skips the query prompt
-#   API_BASE=http://127.0.0.1:3021 ./run_search.sh
-#
 set -euo pipefail
 
 # --------------------------------------------------------------------------
