@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # AKITA
 AI Framework Leveraging High Performance Computing (HPC) Cluster for Academic Recommendation System
 =======
@@ -57,4 +56,3 @@ API_BASE=http://127.0.0.1:<port_number> ./run_search.sh   # if your server isn't
 ## Ingestion
 
 
->>>>>>> 3b8d086 (Initial commit)
