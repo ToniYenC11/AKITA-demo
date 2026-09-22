@@ -2,10 +2,18 @@ import logging
 from pathlib import Path
 
 from fastembed import TextEmbedding
+from docling.document_converter import DocumentConverter
+from langchain_docling.loader import ExportType
+from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+from transformers import AutoTokenizer
 
 from akita.ingest.index import chunk_md, embed_chunk, load_data
 
 DATA_ROOT = Path("data")
+HF_TOKEN = None #TODO: Set token via env file or YAML config
+EMBED_MODEL_ID = "BAAI/bge-small-en-v1.5"
+GEN_MODEL_ID = "hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4"
+EXPORT_TYPE = ExportType.DOC_CHUNKS
 
 logging.basicConfig(
     level=logging.INFO,
@@ -14,10 +22,12 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-
+tokenizer = HuggingFaceTokenizer(
+    tokenizer=AutoTokenizer.from_pretrained(EMBED_MODEL_ID)
+)
 embedding_model = TextEmbedding(
-    model_name="BAAI/bge-small-en-v1.5"
-) # Replace with own embedding model
+    model_name=EMBED_MODEL_ID
+)
 
 def main():
     logger.info("Starting ingestion")
