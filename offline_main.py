@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastembed import TextEmbedding
 
-from akita.ingest.index import load_data, chunk_md, embed_chunk
+from akita.ingest.index import chunk_md, embed_chunk, load_data
 
 DATA_ROOT = Path("data")
 

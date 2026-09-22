@@ -55,4 +55,21 @@ API_BASE=http://127.0.0.1:<port_number> ./run_search.sh   # if your server isn't
 
 ## Ingestion
 
+# Learning Notes
+
+## Document Extraction: **Docling**
+See docs [here](https://docling-project.github.io/docling/concepts).
+
+### Architecture
+- For each document, a *document converter* knows which format-specific backend to employ for parsing the document, and which pipeline to use for orchestration. 
+- Different backends (PyPDF, PymuPDF, OCRs, etc.) can be used with different pipeline options.
+- The output *Docling document* can be further outputted as file (md, JSON, dict, etc.) or **serialized** or **chunked**.
+
+### Docling Document
+- This is a *Pydantic* datatype implemented in source as `docling_core.types.doc`, which can express several features:
+    1. Text, Table, Pictures
+    2. Document Hierarchy with Sections and Groups
+    3. Disambiguation between main body and header, footers
+    4. Layout information for all items (if available)
+    5. Metadata
 

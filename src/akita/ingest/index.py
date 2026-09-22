@@ -1,9 +1,9 @@
-from pathlib import Path
-from pydantic.dataclasses import dataclass
 import re
-import psycopg
+from pathlib import Path
 
+import psycopg
 from fastembed import TextEmbedding
+from pydantic.dataclasses import dataclass
 
 SUPPORTED_EXTENSIONS = {".txt", ".md"}
 
