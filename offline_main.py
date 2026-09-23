@@ -8,8 +8,10 @@ from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTok
 from transformers import AutoTokenizer
 
 from akita.ingest.index import chunk_md, embed_chunk, load_data
+from akita.ingest.extract import extract_pdfs
 
-DATA_ROOT = Path("data")
+DATA_ROOT = Path("data/pdf")
+SAVE_ROOT = Path("data/md")
 HF_TOKEN = None #TODO: Set token via env file or YAML config
 EMBED_MODEL_ID = "BAAI/bge-small-en-v1.5"
 GEN_MODEL_ID = "hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4"
@@ -33,9 +35,9 @@ def main():
     logger.info("Starting ingestion")
     logger.info("Data directory: %s", DATA_ROOT)
 
-    # extract
     try:
-        documents = load_data(DATA_ROOT) #TODO: Add before this a line to extract infromation from PDFs 
+        extract_pdfs(DATA_ROOT, EXPORT_TYPE, tokenizer)
+        documents = load_data(SAVE_ROOT) #TODO: Add before this a line to extract infromation from PDFs 
     except Exception:
         logger.exception("Failed to load documents")
         raise

@@ -18,6 +18,33 @@ dependencies = [
     "uvicorn>=0.52.4",
 ]
 
-[tool.setuptols.packages.find]
+# 1. Define your installable flags
+[project.optional-dependencies]
+cpu = ["torch", "torchvision"]
+gpu = ["torch", "torchvision"]
+
+[tool.setuptools.packages.find]
 where = ["."]
 include = ["akita"]
+
+# 2. Define the isolated PyTorch registries
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
+# 3. Route the packages based on the invoked extra
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "extra == 'cpu'" },
+    { index = "pytorch-cu121", marker = "extra != 'cpu' and extra == 'gpu'" }
+]
+torchvision = [
+    { index = "pytorch-cpu", marker = "extra == 'cpu'" },
+    { index = "pytorch-cu121", marker = "extra != 'cpu' and extra == 'gpu'"  }
+]
