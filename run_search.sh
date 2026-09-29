@@ -4,7 +4,7 @@ set -euo pipefail
 # --------------------------------------------------------------------------
 # Config — override via env vars if your server runs elsewhere
 # --------------------------------------------------------------------------
-API_BASE="${API_BASE:-http://127.0.0.1:3021}"
+API_BASE="${API_BASE:-http://127.0.0.1:5001}"
 DEFAULT_MAX_RESULTS=10
 LOCK_FILE="${LOCK_FILE:-/tmp/arxiv_downloader_search.lock}"
 LOG_FILE="${LOG_FILE:-./data/pdf/download_log.txt}"
