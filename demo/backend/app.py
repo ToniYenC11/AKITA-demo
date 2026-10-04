@@ -1,0 +1,79 @@
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import answer
+from .ingest import MAX_BYTES, IngestError
+from .store import Store, embed_query
+
+OLLAMA = answer.OLLAMA
+ROOT = Path(__file__).resolve().parent.parent
+store = Store(ROOT / "store")
+app = FastAPI()
+
+STATUS = {"NOT_PDF": 400, "DUPLICATE": 409, "NO_TEXT": 422, "LLM_UNAVAILABLE": 503, "LLM_TIMEOUT": 504}
+
+
+def fail(status, code, message):
+    return HTTPException(status, {"code": code, "message": message})
+
+
+@app.get("/api/health")
+def health():
+    try:
+        tags = httpx.get(f"{OLLAMA}/api/tags", timeout=2).json()
+        ready = any(m.get("name") == answer.MODEL for m in tags.get("models", []))
+    except Exception:
+        ready = False
+    return {"status": "ok", "documents": len(store.docs), "chunks": len(store.chunks),
+            "llm": answer.MODEL, "llm_ready": ready}
+
+
+@app.get("/api/documents")
+def documents():
+    return {"documents": store.docs[::-1]}
+
+
+@app.post("/api/documents", status_code=201)
+async def upload(request: Request, filename: str = "", title: str | None = None):
+    if not filename.strip():
+        raise fail(400, "MISSING_FILENAME", "The filename query parameter is required.")
+    data = await request.body()
+    if len(data) > MAX_BYTES:
+        raise fail(413, "TOO_LARGE", "The file is larger than 25 MB.")
+    try:
+        return await run_in_threadpool(store.add_document, data, filename.strip(), title)
+    except IngestError as e:
+        raise fail(STATUS[e.code], e.code, e.message) from None
+
+
+class Ask(BaseModel):
+    question: str
+    k: int = 5
+
+
+@app.post("/api/ask")
+def ask(body: Ask):
+    question = body.question.strip()
+    if not 1 <= body.k <= 10:
+        raise HTTPException(422, [{"loc": ["body", "k"], "msg": "k must be 1 to 10"}])
+    if not question:
+        raise fail(400, "EMPTY_QUESTION", "The question is empty.")
+    if len(question) > 1000:
+        raise fail(400, "QUESTION_TOO_LONG", "The question is longer than 1,000 characters.")
+    if not store.chunks:
+        raise fail(409, "EMPTY_LIBRARY", "The library is empty. Upload a PDF first.")
+    hits = store.search(embed_query(question), body.k)
+    try:
+        return answer.ask(question, hits)
+    except answer.LLMError as e:
+        raise fail(STATUS[e.code], e.code, e.message) from None
+
+
+# Mounted last so /api routes win; skipped if the folder is missing.
+if (ROOT / "frontend").is_dir():
+    app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True))
