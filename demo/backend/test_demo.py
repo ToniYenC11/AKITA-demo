@@ -1,7 +1,12 @@
+import contextlib
+import json
+
+import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from demo.backend import answer as answer_mod
 from demo.backend import app as app_mod
 from demo.backend.answer import build_messages, mark_cited
 from demo.backend.ingest import IngestError, chunk_pages, clean_pages, scrub_authors
@@ -128,3 +133,115 @@ def test_health_survives_ollama_down(client, monkeypatch):
 
 def test_ingest_error_has_code():
     assert IngestError("NO_TEXT", "m").code == "NO_TEXT"
+
+
+def fake_ollama(monkeypatch, lines, fail_after=None, status=200):
+    class Resp:
+        status_code = status
+
+        def iter_lines(self):
+            for i, line in enumerate(lines):
+                if fail_after is not None and i == fail_after:
+                    raise httpx.ReadTimeout("x")
+                yield line
+
+    @contextlib.contextmanager
+    def stream(*a, **kw):
+        if status == -1:
+            raise httpx.ConnectError("x")
+        yield Resp()
+
+    monkeypatch.setattr(answer_mod.httpx, "stream", stream)
+
+
+def chat_lines(*pieces):
+    out = [json.dumps({"message": {"content": p}, "done": False}) for p in pieces]
+    return out + [json.dumps({"message": {"content": ""}, "done": True})]
+
+
+@pytest.fixture
+def seeded(tmp_path, monkeypatch):
+    s = Store(tmp_path)
+    doc = {"id": "a", "title": "T", "filename": "a.pdf", "pages": 1, "chunks": 1}
+    s.add(doc, [{"text": "body", "section": "S", "page": 2}], np.array([[1, 0]], dtype="float32"))
+    monkeypatch.setattr(app_mod, "store", s)
+    monkeypatch.setattr(app_mod, "embed_query", lambda q: np.array([1, 0], dtype="float32"))
+    return TestClient(app_mod.app)
+
+
+def events(r):
+    return [json.loads(line) for line in r.text.splitlines()]
+
+
+def test_stream_event_order_and_done_shape(seeded, monkeypatch):
+    fake_ollama(monkeypatch, chat_lines("It works ", "[1]."))
+    r = seeded.post("/api/ask/stream", json={"question": "q"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    ev = events(r)
+    assert [e["type"] for e in ev[:-1]] == ["token"] * (len(ev) - 1) and ev[-1]["type"] == "done"
+    assert "".join(e["text"] for e in ev[:-1]).strip() == "It works [1]."
+    done = ev[-1]
+    assert done["answer"] == "It works [1]." and done["model"] == "llama3.2:3b"
+    assert done["sources"][0]["n"] == 1 and done["sources"][0]["cited"] is True
+
+
+def test_stream_uncited_source_flag(seeded, monkeypatch):
+    fake_ollama(monkeypatch, chat_lines("No marker."))
+    assert events(seeded.post("/api/ask/stream", json={"question": "q"}))[-1]["sources"][0]["cited"] is False
+
+
+def test_stream_never_emits_split_author_name(seeded, monkeypatch):
+    long = "Intro sentence that is quite long so the buffer flushes early. "
+    fake_ollama(monkeypatch, chat_lines(long * 3 + "As Smith et", " al. (2020) showed, it works. ", long * 3))
+    r = seeded.post("/api/ask/stream", json={"question": "q"})
+    assert "Smith" not in r.text
+    ev = events(r)
+    assert len([e for e in ev if e["type"] == "token"]) > 1
+    assert "prior work" in ev[-1]["answer"]
+
+
+def test_stream_error_event_when_stream_breaks(seeded, monkeypatch):
+    fake_ollama(monkeypatch, chat_lines("Hello ", "there"), fail_after=1)
+    r = seeded.post("/api/ask/stream", json={"question": "q"})
+    assert r.status_code == 200
+    ev = events(r)
+    assert ev[-1]["type"] == "error" and ev[-1]["code"] == "LLM_TIMEOUT"
+    assert all(e["type"] != "done" for e in ev)
+
+
+def test_stream_unavailable_before_token_is_http_error(seeded, monkeypatch):
+    fake_ollama(monkeypatch, [], status=-1)
+    r = seeded.post("/api/ask/stream", json={"question": "q"})
+    assert (r.status_code, code(r)) == (503, "LLM_UNAVAILABLE")
+
+
+def test_stream_validation_matches_ask(client):
+    assert code(client.post("/api/ask/stream", json={"question": " "})) == "EMPTY_QUESTION"
+    assert code(client.post("/api/ask/stream", json={"question": "hi"})) == "EMPTY_LIBRARY"
+
+
+def test_ask_json_contract_unchanged(seeded, monkeypatch):
+    fake_ollama(monkeypatch, chat_lines("Fine [1]."))
+    r = seeded.post("/api/ask", json={"question": "q"})
+    assert set(r.json()) == {"answer", "sources", "model"} and r.json()["answer"] == "Fine [1]."
+
+
+def token_texts(pieces):
+    hits = [{"doc_id": "a", "title": "T", "section": None, "page": 1, "score": 1.0, "text": "body"}]
+    return [e["text"] for e in answer_mod.events(iter(pieces), hits) if e["type"] == "token"]
+
+
+def test_long_sentence_streams_in_several_token_events():
+    sentence = "word " * 60  # one 300-char sentence with no boundary
+    assert len(token_texts(list(sentence))) > 1
+
+
+@pytest.mark.parametrize("name", ["Smith et al. (2020)", "Smith and Jones (2019)"])
+def test_split_author_pattern_never_emitted(name):
+    filler = "some long words that fill the buffer past the held back tail so text flushes "
+    text = filler + "as " + name + " showed " + filler
+    for i in range(len(text) + 1):
+        out = "".join(token_texts([text[:i], text[i:]]))
+        assert "Smith" not in out and "Jones" not in out, i
+    out = "".join(token_texts(list(text)))  # one char per token
+    assert "Smith" not in out and "prior work" in out

@@ -106,6 +106,7 @@ function renderResult(r) {
   const cited = r.sources.filter((s) => s.cited);
   const other = r.sources.filter((s) => !s.cited);
   $("answer").textContent = r.answer;
+  $("sources").hidden = false;
   $("cited-list").replaceChildren(...cited.map(srcItem));
   $("no-cited").hidden = cited.length > 0;
   $("other-list").replaceChildren(...other.map(srcItem));
@@ -123,24 +124,85 @@ $("toggle-all").addEventListener("click", () => {
   $("toggle-all").textContent = open ? "Hide other retrieved" : "Show all retrieved (" + $("other-list").children.length + " more)";
 });
 
+// Read an NDJSON body; call onEvent per line, even when a line spans chunks.
+async function readNdjson(res, onEvent) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    buf += dec.decode(value || new Uint8Array(), { stream: !done });
+    const lines = buf.split("\n");
+    buf = done ? "" : lines.pop();
+    for (const line of lines) if (line.trim()) onEvent(JSON.parse(line));
+    if (done) break;
+  }
+  if (buf.trim()) onEvent(JSON.parse(buf));
+}
+
 $("ask-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const question = $("question").value.trim();
   if (!question) return;
-  const btn = $("ask-btn");
+  const btn = $("ask-btn"), status = $("ask-status"), answer = $("answer");
+  const t0 = Date.now();
+  const secs = () => Math.floor((Date.now() - t0) / 1000);
+  let phase = "Reading the passages... (this takes most of the time on this CPU)";
+  const tick = () => { status.textContent = phase + " " + secs() + " s"; };
   btn.disabled = true;
   btn.textContent = "Thinking...";
   btn.classList.add("thinking");
   $("ask-error").hidden = true;
   $("result").hidden = true;
+  $("sources").hidden = true;
+  answer.textContent = "";
+  status.hidden = false;
+  tick();
+  const timer = setInterval(tick, 1000);
+  let finished = false;
   try {
-    renderResult(await api("/api/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
-    }));
+    let res;
+    try {
+      res = await fetch("/api/ask/stream", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+    } catch (e) {
+      throw new Error("Cannot reach the server.");
+    }
+    if (!res.ok) {
+      let body = null;
+      try { body = await res.json(); } catch (e) { /* no JSON body */ }
+      const d = body && body.detail;
+      throw new Error(d && typeof d === "object" && !Array.isArray(d) && d.message
+        ? d.message : "Request failed (" + res.status + ")");
+    }
+    await readNdjson(res, (m) => {
+      if (m.type === "token") {
+        phase = "Writing the answer...";
+        answer.textContent += m.text;
+        $("result").hidden = false;
+        tick();
+      } else if (m.type === "done") {
+        finished = true;
+        renderResult(m);
+      } else if (m.type === "error") {
+        finished = true;
+        showError($("ask-error"), m.message);
+        if (answer.textContent) answer.textContent += " [incomplete answer]";
+      }
+    });
+    if (!finished) {
+      showError($("ask-error"), "The connection closed before the answer finished.");
+      if (answer.textContent) answer.textContent += " [incomplete answer]";
+    }
+    status.textContent = (finished && $("ask-error").hidden ? "Done in " : "Stopped after ") + secs() + " s.";
   } catch (e) {
     showError($("ask-error"), e.message);
+    if (answer.textContent) answer.textContent += " [incomplete answer]";
+    status.hidden = true;
   } finally {
+    clearInterval(timer);
     btn.disabled = false;
     btn.textContent = "Ask";
     btn.classList.remove("thinking");
