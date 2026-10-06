@@ -53,6 +53,32 @@ async def upload(request: Request, filename: str = "", title: str | None = None)
         raise fail(STATUS[e.code], e.code, e.message) from None
 
 
+@app.post("/api/documents/stream")
+async def upload_stream(request: Request, filename: str = "", title: str | None = None):
+    if not filename.strip():
+        raise fail(400, "MISSING_FILENAME", "The filename query parameter is required.")
+    data = await request.body()
+    if len(data) > MAX_BYTES:
+        raise fail(413, "TOO_LARGE", "The file is larger than 25 MB.")
+    events = store.ingest_events(data, filename.strip(), title)
+    try:
+        first = await run_in_threadpool(next, events)  # runs the checks that fail before streaming
+    except IngestError as e:
+        raise fail(STATUS[e.code], e.code, e.message) from None
+
+    def lines():
+        try:
+            yield json.dumps(first) + "\n"
+            for ev in events:
+                yield json.dumps(ev) + "\n"
+        except IngestError as e:
+            yield json.dumps({"type": "error", "code": e.code, "message": e.message}) + "\n"
+        except Exception:
+            yield json.dumps({"type": "error", "code": "INGEST_FAILED", "message": "The upload failed."}) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
 class Ask(BaseModel):
     question: str
     k: int = 5

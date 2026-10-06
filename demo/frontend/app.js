@@ -10,6 +10,15 @@ function el(tag, cls, text) {
   return e;
 }
 
+// Read detail.message from a failed response.
+async function httpError(res) {
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* no JSON body */ }
+  const d = body && body.detail;
+  return d && typeof d === "object" && !Array.isArray(d) && d.message
+    ? d.message : "Request failed (" + res.status + ")";
+}
+
 // Call the API. Throws an Error whose message is detail.message.
 async function api(path, opts) {
   let res;
@@ -18,14 +27,8 @@ async function api(path, opts) {
   } catch (e) {
     throw new Error("Cannot reach the server.");
   }
-  let body = null;
-  try { body = await res.json(); } catch (e) { /* no JSON body */ }
-  if (!res.ok) {
-    const d = body && body.detail;
-    throw new Error(d && typeof d === "object" && !Array.isArray(d) && d.message
-      ? d.message : "Request failed (" + res.status + ")");
-  }
-  return body;
+  if (!res.ok) throw new Error(await httpError(res));
+  return res.json();
 }
 
 function showError(node, msg) { node.textContent = msg; node.hidden = false; }
@@ -64,22 +67,86 @@ async function loadLibrary() {
   }
 }
 
+const STAGES = { reading: "Reading pages...", splitting: "Splitting into passages...", saving: "Saving..." };
+
+// Build one upload row: name, elapsed time, stage text, progress bar.
+function upRow(name) {
+  const li = el("li", "up-row");
+  const head = el("div", "up-head");
+  head.append(el("span", "up-name", name), el("span", "up-time", ""));
+  const bar = el("div", "bar");
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", "Upload progress for " + name);
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.append(el("div", "bar-fill"));
+  bar.hidden = true;
+  li.append(head, el("div", "up-stage", "Waiting..."), bar);
+  return li;
+}
+
+// Show a stage; a null pct means indeterminate.
+function setStage(li, text, pct) {
+  li.querySelector(".up-stage").textContent = text;
+  const bar = li.querySelector(".bar"), fill = bar.firstChild;
+  bar.hidden = false;
+  fill.classList.toggle("indet", pct === null);
+  fill.style.width = pct === null ? "" : pct + "%";
+  if (pct === null) bar.removeAttribute("aria-valuenow");
+  else bar.setAttribute("aria-valuenow", String(pct));
+}
+
+function finishRow(li, cls, text) {
+  li.classList.add(cls);
+  li.querySelector(".up-stage").textContent = text;
+  li.querySelector(".bar").hidden = true;
+}
+
 async function uploadOne(file, li) {
-  li.className = "busy";
-  li.textContent = file.name + ": adding...";
+  const t0 = Date.now();
+  const time = li.querySelector(".up-time");
+  const tick = () => { time.textContent = Math.floor((Date.now() - t0) / 1000) + " s"; };
+  tick();
+  const timer = setInterval(tick, 1000);
+  setStage(li, STAGES.reading, null);
+  let doc = null, failure = null;
   try {
-    const doc = await api("/api/documents?filename=" + encodeURIComponent(file.name), {
-      method: "POST", headers: { "Content-Type": "application/pdf" }, body: file,
+    let res;
+    try {
+      res = await fetch("/api/documents/stream?filename=" + encodeURIComponent(file.name), {
+        method: "POST", headers: { "Content-Type": "application/pdf" }, body: file,
+      });
+    } catch (e) {
+      throw new Error("Cannot reach the server.");
+    }
+    if (!res.ok) throw new Error(await httpError(res));
+    await readNdjson(res, (m) => {
+      if (m.type === "progress") {
+        if (m.stage === "embedding" && m.total) {
+          setStage(li, "Indexing passages " + m.done + " of " + m.total + "...", Math.round(100 * m.done / m.total));
+        } else if (STAGES[m.stage]) {
+          setStage(li, STAGES[m.stage], null);
+        }
+      } else if (m.type === "done") {
+        doc = m.document;
+      } else if (m.type === "error") {
+        failure = m.message;
+      }
     });
-    li.className = "ok";
-    li.textContent = file.name + ": added.";
+    if (!doc && !failure) failure = "The connection closed before indexing finished.";
+  } catch (e) {
+    failure = e.message;
+  }
+  clearInterval(timer);
+  tick();
+  if (doc) {
+    finishRow(li, "ok", "Added");
     $("library-list").prepend(docItem(doc));
     $("library-empty").hidden = true;
     const n = $("library-list").children.length;
     $("library-count").textContent = "(" + n + (n === 1 ? " paper)" : " papers)");
-  } catch (e) {
-    li.className = "fail";
-    li.textContent = file.name + ": " + e.message;
+  } else {
+    finishRow(li, "fail", failure);
   }
 }
 
@@ -88,8 +155,14 @@ $("upload-form").addEventListener("submit", async (ev) => {
   const files = Array.from($("files").files);
   if (!files.length) return;
   $("upload-btn").disabled = true;
-  const items = files.map((f) => { const li = el("li", "busy", f.name + ": waiting..."); $("upload-status").append(li); return li; });
-  for (let i = 0; i < files.length; i++) await uploadOne(files[i], items[i]);
+  const overall = $("upload-overall");
+  const items = files.map((f) => { const li = upRow(f.name); $("upload-status").append(li); return li; });
+  for (let i = 0; i < files.length; i++) {
+    overall.hidden = files.length < 2;
+    overall.textContent = "File " + (i + 1) + " of " + files.length;
+    await uploadOne(files[i], items[i]);
+  }
+  overall.textContent = files.length > 1 ? "Finished " + files.length + " files." : "";
   $("files").value = "";
   $("upload-btn").disabled = false;
   loadHealth();
@@ -171,11 +244,7 @@ $("ask-form").addEventListener("submit", async (ev) => {
       throw new Error("Cannot reach the server.");
     }
     if (!res.ok) {
-      let body = null;
-      try { body = await res.json(); } catch (e) { /* no JSON body */ }
-      const d = body && body.detail;
-      throw new Error(d && typeof d === "object" && !Array.isArray(d) && d.message
-        ? d.message : "Request failed (" + res.status + ")");
+      throw new Error(await httpError(res));
     }
     await readNdjson(res, (m) => {
       if (m.type === "token") {

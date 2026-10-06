@@ -23,7 +23,7 @@ Ingest (upload or seed):
 
 1. Receive PDF bytes. Reject the file if it does not start with `%PDF-` or is larger than 25 MB.
 2. Compute `id` = first 12 hex characters of SHA-256 of the bytes. Reject a duplicate `id`.
-3. Get the title: the `title` request field, else the PDF metadata Title (if 3 words or more), else the filename stem.
+3. Get the title (updated 2026-10-05): the `title` request field, else the PDF metadata Title if it passes `bad_title()`, else the largest-font text block on page 1, else the first plausible line in the first 10 lines of page 1, else the filename stem. `bad_title()` rejects arXiv stamps, URLs, file names, journal headers, affiliations, and author lists. Measured on the 49 seed PDFs without arXiv: 42 exact and 48 near matches. Fix old titles with `uv run python -m demo.backend.retitle` (dry run; add `--apply` to write).
 4. Extract the text of each page with `pypdfium2`.
 5. Remove the author block: on page 1, drop all text before the first line that starts with `Abstract` (case-insensitive).
 6. Remove the reference list: drop all text from the first line that is only `References` or `Bibliography` to the end of the document.

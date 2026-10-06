@@ -245,3 +245,180 @@ def test_split_author_pattern_never_emitted(name):
         assert "Smith" not in out and "Jones" not in out, i
     out = "".join(token_texts(list(text)))  # one char per token
     assert "Smith" not in out and "prior work" in out
+
+
+def fake_pdf(monkeypatch, pages, store_mod_embed=True):
+    """Stub PDF parsing and the embedder so upload tests run offline."""
+    from demo.backend import store as store_mod
+
+    class Pdf(list):
+        def get_metadata_dict(self):
+            return {}
+
+    monkeypatch.setattr(store_mod, "open_pdf", lambda data: Pdf(range(len(pages))))
+    monkeypatch.setattr(store_mod, "extract_pages", lambda pdf: pages)
+    sizes = []
+
+    def embed(texts):
+        sizes.append(len(texts))
+        return np.ones((len(texts), 384), dtype="float32")
+
+    monkeypatch.setattr(store_mod, "embed_passages", embed)
+    return sizes
+
+
+def upload_stream(client, body=b"%PDF-x", name="n.pdf"):
+    return client.post(f"/api/documents/stream?filename={name}", content=body)
+
+
+def test_upload_stream_event_order_and_done_shape(client, monkeypatch):
+    sizes = fake_pdf(monkeypatch, ["Abstract " + "word " * 3000])
+    r = upload_stream(client)
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    evs = events(r)
+    n = evs[1]["message"].split()[2]
+    assert evs[0] == {"type": "progress", "stage": "reading", "message": "Reading 1 page"}
+    assert evs[1]["stage"] == "splitting" and evs[1]["message"] == f"Split into {n} passages"
+    emb = [e for e in evs if e.get("stage") == "embedding"]
+    assert [e["done"] for e in emb] == sorted({e["done"] for e in emb})
+    assert emb[-1]["done"] == emb[-1]["total"] == int(n) and len(emb) > 1
+    assert sizes[0] == 16
+    assert [e.get("stage") for e in evs[-3:-1]] == ["embedding", "saving"]
+    assert [e["type"] for e in evs].count("done") == 1 and evs[-1]["type"] == "done"
+    doc = evs[-1]["document"]
+    assert doc == client.get("/api/documents").json()["documents"][0]
+    assert set(doc) == {"id", "title", "filename", "pages", "chunks", "added_at"}
+
+
+def test_upload_stream_pre_stream_errors_are_http(client, monkeypatch):
+    assert code(client.post("/api/documents/stream", content=b"%PDF-1")) == "MISSING_FILENAME"
+    r = upload_stream(client, b"hello")
+    assert (r.status_code, code(r)) == (400, "NOT_PDF")
+    r = upload_stream(client, b"%PDF-" + b"0" * 26_214_400)
+    assert (r.status_code, code(r)) == (413, "TOO_LARGE")
+    fake_pdf(monkeypatch, ["Abstract body"])
+    assert upload_stream(client).status_code == 200
+    r = upload_stream(client)
+    assert (r.status_code, code(r)) == (409, "DUPLICATE")
+
+
+def test_upload_stream_no_text_is_error_event(client, monkeypatch):
+    fake_pdf(monkeypatch, ["   "])
+    evs = events(upload_stream(client))
+    assert evs[-1]["type"] == "error" and evs[-1]["code"] == "NO_TEXT"
+    assert not any(e["type"] == "done" for e in evs)
+    assert client.get("/api/documents").json()["documents"] == []
+
+
+def test_upload_stream_failure_leaves_store_unchanged(client, monkeypatch):
+    from demo.backend import store as store_mod
+
+    fake_pdf(monkeypatch, ["Abstract body"])
+    monkeypatch.setattr(store_mod, "embed_passages", lambda t: 1 / 0)
+    evs = events(upload_stream(client))
+    assert evs[-1]["type"] == "error" and evs[-1]["code"] == "INGEST_FAILED"
+    assert client.get("/api/documents").json()["documents"] == []
+
+
+def test_upload_stream_duplicate_rechecked_before_save(client, monkeypatch):
+    from demo.backend import store as store_mod
+
+    fake_pdf(monkeypatch, ["Abstract body"])
+    real = store_mod.embed_passages
+
+    def racing(texts):
+        app_mod.store.add({"id": store_mod.pdf_id(b"%PDF-x"), "title": "T", "filename": "o.pdf"},
+                          [], np.zeros((0, 384), dtype="float32"))
+        return real(texts)
+
+    monkeypatch.setattr(store_mod, "embed_passages", racing)
+    evs = events(upload_stream(client))
+    assert evs[-1]["type"] == "error" and evs[-1]["code"] == "DUPLICATE"
+    assert len(client.get("/api/documents").json()["documents"]) == 1
+
+
+# ---- title rule ----
+from demo.backend import ingest as ingest_mod  # noqa: I001
+
+@pytest.mark.parametrize("t", [
+    "arXiv:2504.14689v1  [cs.HC]  20 Apr 2025", "Two words", "paper_final.pdf draft here",
+    "Microsoft Word - thesis draft", "Untitled document number 1", "doi 10.1109/xyz abc",
+    "https://example.com/some/paper", "IEEE TRANSACTIONS ON AUTOMATIC CONTROL", "Accepted version of this work",
+    "AUTHOR COPY of the paper", "Preprint submitted to a journal", "Proceedings of the 2020 Conference",
+    "12 34 56 78 90 -- 11", "Alice Smith, Bob Jones and Carol Lee", "Dept of Physics at Some University",
+    "contact me at a@b.com please", "word " * 31,
+])
+def test_bad_title_rejects(t):
+    assert ingest_mod.bad_title(t)
+
+
+def test_bad_title_rejects_filename_stem():
+    assert not ingest_mod.bad_title("my own paper title", "other_name.pdf")
+    assert ingest_mod.bad_title("my own paper title", "My_Own_Paper_Title.pdf")
+
+
+@pytest.mark.parametrize("t", [
+    "Attention Is All You Need", "Planning, Acting, and Learning in Robots",
+    "Sampling-based Learning Control for Quantum Systems with Uncertainties",
+])
+def test_bad_title_accepts(t):
+    assert not ingest_mod.bad_title(t)
+
+
+class MetaPdf:
+    def __init__(self, title=""):
+        self.title = title
+
+    def get_metadata_dict(self):
+        return {"Title": self.title}
+
+
+def title_order(monkeypatch, big=None, meta="", pages=("",), param=None):
+    monkeypatch.setattr(ingest_mod, "big_font_title", lambda pdf: big)
+    return ingest_mod.get_title(MetaPdf(meta), "file_x.pdf", param, list(pages))
+
+
+def test_title_param_wins(monkeypatch):
+    assert title_order(monkeypatch, big="Big Font Title Here", meta="Good Meta Title Here", param=" Mine ") == "Mine"
+
+
+def test_title_metadata_before_font(monkeypatch):
+    assert title_order(monkeypatch, big="Big Font Title Here", meta="Good Meta Title Here") == "Good Meta Title Here"
+
+
+def test_title_bad_metadata_falls_to_font(monkeypatch):
+    assert title_order(monkeypatch, big="Big Font Title Here", meta="arXiv:2504.14689v1 [cs.HC]") == "Big Font Title Here"
+
+
+def test_title_bad_font_falls_to_first_line(monkeypatch):
+    page = "IEEE TRANSACTIONS ON X\n\nA Plausible First Line\nmore text here now"
+    assert title_order(monkeypatch, big="Alice Smith, Bob Jones", pages=[page]) == "A Plausible First Line"
+
+
+def test_title_falls_to_stem(monkeypatch):
+    assert title_order(monkeypatch, pages=["a\nb"]) == "file_x"
+
+
+def test_big_font_title_survives_unreadable_pdf():
+    assert ingest_mod.big_font_title(MetaPdf()) is None
+
+
+def test_retitle_changes_only_bad_titles(tmp_path, monkeypatch):
+    from demo.backend import retitle as rt
+
+    bad, good = "arXiv:1 [cs.HC] 20 Apr 2025", "A Perfectly Good Title"
+    (tmp_path / "s").mkdir()
+    docs = [{"id": str(i), "title": t, "filename": f"f{i}.pdf"} for i, t in enumerate([bad, good])]
+    (tmp_path / "s" / "documents.json").write_text(json.dumps(docs))
+    (tmp_path / "pdfs").mkdir()
+    for n in ("f0.pdf", "f1.pdf"):
+        (tmp_path / "pdfs" / n).write_bytes(b"%PDF-x")
+    monkeypatch.setattr(rt, "open_pdf", lambda data: MetaPdf("Real New Title Here"))
+    monkeypatch.setattr(rt, "extract_pages", lambda pdf: [""])
+    args = ["--store", str(tmp_path / "s"), "--pdfs", str(tmp_path / "pdfs")]
+    assert rt.plan(Store(tmp_path / "s"), tmp_path / "pdfs") == [("f0.pdf", bad, "Real New Title Here")]
+    titles = lambda: [d["title"] for d in Store(tmp_path / "s").docs] 
+    rt.main(args)
+    assert titles() == [bad, good]  # dry run writes nothing
+    rt.main(args + ["--apply"])
+    assert titles() == ["Real New Title Here", good]
