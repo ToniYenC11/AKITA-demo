@@ -1,0 +1,44 @@
+[project]
+name = "akita"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "docling>=2.134.0",
+    "fastapi>=0.142.2",
+    "langchain>=1.4.3",
+    "langchain-community>=0.4.2",
+    "pydantic>=2.13.5",
+    "pymupdf>=1.28.2",
+    "pytest>=9.1.1",
+    "pyyaml>=6.0.3",
+    "uvicorn>=0.54.0",
+]
+
+[project.optional-dependencies]
+cpu = ["torch", "torchvision"]
+gpu = ["torch", "torchvision"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["akita"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "extra == 'cpu'" },
+    { index = "pytorch-cu121", marker = "extra != 'cpu' and extra == 'gpu'" }
+]
+torchvision = [
+    { index = "pytorch-cpu", marker = "extra == 'cpu'" },
+    { index = "pytorch-cu121", marker = "extra != 'cpu' and extra == 'gpu'"  }
+]
