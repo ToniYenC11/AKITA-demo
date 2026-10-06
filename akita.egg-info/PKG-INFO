@@ -1,0 +1,21 @@
+Metadata-Version: 2.4
+Name: akita
+Version: 0.1.0
+Summary: Add your description here
+Requires-Python: >=3.12
+Description-Content-Type: text/markdown
+Requires-Dist: docling>=2.134.0
+Requires-Dist: fastapi>=0.142.2
+Requires-Dist: langchain>=1.4.3
+Requires-Dist: langchain-community>=0.4.2
+Requires-Dist: pydantic>=2.13.5
+Requires-Dist: pymupdf>=1.28.2
+Requires-Dist: pytest>=9.1.1
+Requires-Dist: pyyaml>=6.0.3
+Requires-Dist: uvicorn>=0.54.0
+Provides-Extra: cpu
+Requires-Dist: torch; extra == "cpu"
+Requires-Dist: torchvision; extra == "cpu"
+Provides-Extra: gpu
+Requires-Dist: torch; extra == "gpu"
+Requires-Dist: torchvision; extra == "gpu"

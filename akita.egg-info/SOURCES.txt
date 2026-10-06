@@ -1,0 +1,8 @@
+README.md
+pyproject.toml
+akita/__init__.py
+akita.egg-info/PKG-INFO
+akita.egg-info/SOURCES.txt
+akita.egg-info/dependency_links.txt
+akita.egg-info/requires.txt
+akita.egg-info/top_level.txt
