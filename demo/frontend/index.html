@@ -22,6 +22,7 @@
       <input id="files" type="file" accept="application/pdf,.pdf" multiple>
       <button id="upload-btn" type="submit">Add to library</button>
     </form>
+    <p id="upload-overall" class="overall" role="status" hidden></p>
     <ul id="upload-status" class="status-list" aria-live="polite"></ul>
   </section>
 
@@ -41,15 +42,18 @@
       <textarea id="question" rows="3" maxlength="1000" required></textarea>
       <button id="ask-btn" type="submit">Ask</button>
     </form>
+    <p id="ask-status" class="hint" role="status" hidden></p>
     <p id="ask-error" class="msg error" role="alert" hidden></p>
     <div id="result" aria-live="polite" hidden>
       <h3>Answer</h3>
       <p id="answer" class="answer"></p>
-      <h3>Sources</h3>
-      <p id="no-cited" class="hint" hidden>The answer cites no passage.</p>
-      <ol id="cited-list" class="src-list"></ol>
-      <button id="toggle-all" type="button" class="link" aria-expanded="false" hidden>Show all retrieved</button>
-      <ol id="other-list" class="src-list" hidden></ol>
+      <div id="sources" hidden>
+        <h3>Sources</h3>
+        <p id="no-cited" class="hint" hidden>The answer cites no passage.</p>
+        <ol id="cited-list" class="src-list"></ol>
+        <button id="toggle-all" type="button" class="link" aria-expanded="false" hidden>Show all retrieved</button>
+        <ol id="other-list" class="src-list" hidden></ol>
+      </div>
     </div>
   </section>
 </main>

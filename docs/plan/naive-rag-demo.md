@@ -23,7 +23,7 @@ Ingest (upload or seed):
 
 1. Receive PDF bytes. Reject the file if it does not start with `%PDF-` or is larger than 25 MB.
 2. Compute `id` = first 12 hex characters of SHA-256 of the bytes. Reject a duplicate `id`.
-3. Get the title: the `title` request field, else the PDF metadata Title (if 3 words or more), else the filename stem.
+3. Get the title (updated 2026-10-05): the `title` request field, else the PDF metadata Title if it passes `bad_title()`, else the largest-font text block on page 1, else the first plausible line in the first 10 lines of page 1, else the filename stem. `bad_title()` rejects arXiv stamps, URLs, file names, journal headers, affiliations, and author lists. Measured on the 49 seed PDFs without arXiv: 42 exact and 48 near matches. Fix old titles with `uv run python -m demo.backend.retitle` (dry run; add `--apply` to write).
 4. Extract the text of each page with `pypdfium2`.
 5. Remove the author block: on page 1, drop all text before the first line that starts with `Abstract` (case-insensitive).
 6. Remove the reference list: drop all text from the first line that is only `References` or `Bibliography` to the end of the document.
@@ -38,7 +38,7 @@ Ask:
 12. Receive the question. Embed it with `query_embed`. Normalize it.
 13. Compute `vectors @ q` and take the top `k` chunks (default 5).
 14. Number the chunks `[1]` to `[k]` and put them in the prompt with title, section, and page.
-15. Send the prompt to Ollama `/api/chat` with `stream: false`.
+15. Send the prompt to Ollama `/api/chat` with `stream: true` (updated 2026-10-04; see section 8).
 16. Run `scrub_authors()` on the answer.
 17. Find the `[n]` markers in the answer. Mark those sources `cited: true`.
 18. Return the answer plus the source list. The backend builds the source list from the stored title, section, and page fields only.
@@ -177,7 +177,7 @@ Frontend rule: render every server string with `textContent`, never `innerHTML`.
 
 ## 4. Answer prompt rules
 
-Ollama call: `POST /api/chat`, `model: "llama3.2:3b"`, `stream: false`, `options: {"temperature": 0.1, "num_ctx": 4096}`.
+Ollama call: `POST /api/chat`, `model: "llama3.2:3b"`, `stream: true`, `options: {"temperature": 0.1, "num_ctx": 4096, "num_predict": 180, "num_thread": 12}` (updated 2026-10-04; see section 8).
 Set `num_ctx` explicitly. The Ollama default window can truncate 5 chunks plus the rules without an error.
 
 System message (verbatim):
@@ -189,7 +189,7 @@ Rules:
 2. After each sentence that uses a passage, add its number in square brackets, for example [2]. Use only numbers that appear in the context.
 3. Refer to a paper only by its title. Never write the name of any person: no authors, no "et al.", no researcher names.
 4. If the context does not answer the question, reply exactly: "The library does not contain an answer to this question."
-5. Keep the answer under 200 words.
+5. Keep the answer under 120 words.
 ```
 
 User message layout:
@@ -265,3 +265,80 @@ Port 5001 belongs to the arXiv downloader. The demo uses 5002.
 - Reranker: add one step in `answer.py` between step 13 and step 14. Retrieve about 30 chunks, score each (question, chunk) pair with a cross-encoder, keep the top 5.
 - Storage: moving to Postgres plus pgvector changes `store.py` only. `ingest.py`, `answer.py`, the API, and the frontend stay the same.
 - The `POST /api/ask` contract does not change in any of these steps, so the frontend needs no edit.
+
+## 8. Performance findings — consider these in your own design
+
+Measured 2026-10-04 on the dev box: Intel i7-1355U (2 performance + 8 efficiency cores, 12 threads), WSL, CPU only, `llama3.2:3b`.
+
+### Where the time goes (one answer, k = 5, 1,000-character chunks)
+
+| Stage | Time | Share |
+|---|---|---|
+| Embed the question and search | 2.0 s | 2% |
+| Load the model (already in memory) | 0.4 s | ~0% |
+| Read the prompt: 1,132 tokens at 17.8 tokens/s | 63.7 s | 74% |
+| Write the answer: 148 tokens at 7.8 tokens/s | 18.9 s | 22% |
+| Total | 86 s | |
+
+Retrieval is not the bottleneck.
+On a CPU, the LLM reading the prompt is the bottleneck.
+Prompt size is set by `k` × chunk size, so retrieval settings decide latency.
+
+### Levers, ranked by effect
+
+1. Fewer prompt tokens: lower `k`, or smaller chunks. This is the largest lever on a CPU. Smaller chunks need a re-seed.
+2. Cap the answer length (`num_predict`, plus a word limit in the prompt).
+3. Use all CPU threads (`num_thread`). Measured gain: about 13% (16.9 → 19.2 tokens/s).
+4. Stream the answer. The total time stays the same, but the first words appear as soon as the prompt is read.
+5. A smaller model (for example `llama3.2:1b`) is about 2–3× faster, but its citations and refusals become less reliable.
+6. A GPU removes most of the cost.
+
+### What the demo applied (captain's decision, 2026-10-04)
+
+- Applied: lever 2 (`num_predict: 180`, "under 120 words"), lever 3 (`num_thread: 12`), and lever 4 (streaming).
+- Not applied: lever 1 (`k` stays 5, chunks stay 1,000 characters), lever 5, and lever 6.
+- Streaming endpoint: `POST /api/ask/stream` returns NDJSON events: `token` (repeated), then `done` (full answer + sources) or `error`. `POST /api/ask` is unchanged.
+
+### Design lessons for the hybrid RAG
+
+- A reranker makes this trade-off better: retrieve wide, rerank, then send only the best 3–5 short passages to the LLM. Precision in the top few passages buys speed.
+- Streaming and output filtering conflict. A name can be split across tokens, so filter a buffered window before sending, hold back a short tail, and send the fully filtered answer at the end.
+- Measure each stage on the target hardware before tuning. Ollama returns `prompt_eval_duration`, `eval_duration`, and `load_duration` for every call.
+- Retrieval quality and latency are linked: every extra passage costs prompt-reading time.
+
+### Results after the changes
+
+Tests: 27 passed (`uv run --with pytest pytest demo/backend -q`).
+
+| Measurement | Result |
+|---|---|
+| `/api/ask/stream`, fresh question, box quiet | first text at 64.8 s, done at 78.1 s, 33 text pieces (baseline 86 s, no streaming) |
+| `/api/ask`, one earlier quiet run | 37.6 s, but probably helped by Ollama's prompt cache; do not quote it |
+| `/api/ask` and `/api/ask/stream` while other jobs used Ollama | 67–189 s; one run hit the 180 s timeout |
+| Off-topic question (mercury) through the stream | Exact refusal sentence returned |
+
+Honest summary: the answer cap and threads saved about 8 s; prompt reading (about 65 s) is unchanged, because `k` and chunk size did not change.
+Streaming does not shorten the total, but the reader sees text about 13 s before the end instead of waiting for all of it.
+The biggest remaining lever is lever 1 (fewer prompt tokens).
+Ollama serves one answer at a time on this CPU, so two users (or two browser tabs) asking at once roughly double each other's wait.
+Re-measure on a quiet box before quoting numbers in the study.
+
+Streaming finding: the first version flushed text only at sentence boundaries, so short answers arrived in one piece at the end.
+Fixed (2026-10-04): the buffer is scrubbed first, then cut at the last space before a 60-character held-back tail. A plain word-boundary cut was tested and leaks: it can send "Smith" before "et al. (2020)" arrives.
+Lesson for your design: filter-before-send streaming needs a small hold-back window, not sentence buffering, or the stream stops streaming.
+
+### Ingest cost (setting up a new corpus)
+
+Measured on one 13-page paper (70 passages), CPU idle except for Ollama:
+
+| Step | Time |
+|---|---|
+| Extract text | 0.6 s |
+| Clean and split | 0.01 s |
+| Embed (bge-small-en-v1.5, fastembed, CPU) | 0.75–1.2 s per passage |
+
+Embedding is almost all of the setup cost; more threads did not help.
+Rule of thumb on this laptop: about 1 minute per paper (40–70 passages).
+10 papers ≈ 10–15 min, 50 ≈ 45–70 min, 100 ≈ 1.5–2.5 h, 500 ≈ 8–12 h.
+A new paper is searchable as soon as its upload finishes; there is no index build and no restart.
+Faster options for your design: mains power, a smaller embedding model (about 2× faster, weaker matches, needs a full re-embed), or a GPU for large corpora.

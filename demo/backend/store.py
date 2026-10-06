@@ -1,14 +1,23 @@
 import json
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
-from .ingest import IngestError, chunk_pages, clean_pages, extract_pages, get_title, open_pdf, pdf_id
+from .ingest import (
+    IngestError,
+    chunk_pages,
+    clean_pages,
+    extract_pages,
+    get_title,
+    open_pdf,
+    pdf_id,
+)
 
 _model = None
+BATCH = 16
 
 
 def _embedder():
@@ -59,6 +68,8 @@ class Store:
 
     def add(self, doc, chunks, vectors):
         with self.lock:
+            if self.has(doc["id"]):
+                raise IngestError("DUPLICATE", "This PDF is already in the library.")
             docs = self.docs + [doc]
             all_chunks = self.chunks + [{**c, "doc_id": doc["id"]} for c in chunks]
             new = np.asarray(vectors, dtype="float32")
@@ -81,18 +92,33 @@ class Store:
         return [{**self.chunks[i], "title": titles[self.chunks[i]["doc_id"]], "score": float(scores[i])}
                 for i in top]
 
-    def add_document(self, data, filename, title=None):
-        """Steps 1-11: PDF bytes to a stored document."""
+    def ingest_events(self, data, filename, title=None):
+        """Steps 1-11 as progress events. Saves only at the end."""
         doc_id = pdf_id(data)
         existing = next((d for d in self.docs if d["id"] == doc_id), None)
         if existing:
             raise IngestError("DUPLICATE", f"This PDF is already in the library as: {existing['title']}")
         pdf = open_pdf(data)
-        chunks = chunk_pages(clean_pages(extract_pages(pdf)))
+        n = len(pdf)
+        yield {"type": "progress", "stage": "reading", "message": f"Reading {n} page{'s' * (n != 1)}"}
+        pages = extract_pages(pdf)
+        chunks = chunk_pages(clean_pages(pages))
         if not chunks:
             raise IngestError("NO_TEXT", "The PDF has no readable text.")
-        doc = {"id": doc_id, "title": get_title(pdf, filename, title), "filename": filename,
-               "pages": len(pdf), "chunks": len(chunks),
-               "added_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-        self.add(doc, chunks, embed_passages([c["text"] for c in chunks]))
-        return doc
+        yield {"type": "progress", "stage": "splitting", "message": f"Split into {len(chunks)} passages"}
+        texts, parts = [c["text"] for c in chunks], []
+        for i in range(0, len(texts), BATCH):
+            parts.append(embed_passages(texts[i : i + BATCH]))
+            yield {"type": "progress", "stage": "embedding", "done": min(i + BATCH, len(texts)), "total": len(texts)}
+        yield {"type": "progress", "stage": "saving"}
+        doc = {"id": doc_id, "title": get_title(pdf, filename, title, pages), "filename": filename,
+               "pages": n, "chunks": len(chunks),
+               "added_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        self.add(doc, chunks, np.vstack(parts))
+        yield {"type": "done", "document": doc}
+
+    def add_document(self, data, filename, title=None):
+        """PDF bytes to a stored document."""
+        for event in self.ingest_events(data, filename, title):
+            pass
+        return event["document"] # pyright: ignore[reportPossiblyUnboundVariable]

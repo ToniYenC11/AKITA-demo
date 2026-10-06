@@ -23,7 +23,6 @@ def arxiv_titles(stems):
         out[stem] = re.sub(r"\s+", " ", e.findtext(f"{ATOM}title", "")).strip()
     return out
 
-
 def main():
     paths = sorted(PDFS.glob("*.pdf"))
     try:

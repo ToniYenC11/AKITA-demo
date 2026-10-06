@@ -1,8 +1,10 @@
+import json
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -51,13 +53,38 @@ async def upload(request: Request, filename: str = "", title: str | None = None)
         raise fail(STATUS[e.code], e.code, e.message) from None
 
 
+@app.post("/api/documents/stream")
+async def upload_stream(request: Request, filename: str = "", title: str | None = None):
+    if not filename.strip():
+        raise fail(400, "MISSING_FILENAME", "The filename query parameter is required.")
+    data = await request.body()
+    if len(data) > MAX_BYTES:
+        raise fail(413, "TOO_LARGE", "The file is larger than 25 MB.")
+    events = store.ingest_events(data, filename.strip(), title)
+    try:
+        first = await run_in_threadpool(next, events)  # runs the checks that fail before streaming
+    except IngestError as e:
+        raise fail(STATUS[e.code], e.code, e.message) from None
+
+    def lines():
+        try:
+            yield json.dumps(first) + "\n"
+            for ev in events:
+                yield json.dumps(ev) + "\n"
+        except IngestError as e:
+            yield json.dumps({"type": "error", "code": e.code, "message": e.message}) + "\n"
+        except Exception:
+            yield json.dumps({"type": "error", "code": "INGEST_FAILED", "message": "The upload failed."}) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
 class Ask(BaseModel):
     question: str
     k: int = 5
 
 
-@app.post("/api/ask")
-def ask(body: Ask):
+def prepare(body):
     question = body.question.strip()
     if not 1 <= body.k <= 10:
         raise HTTPException(422, [{"loc": ["body", "k"], "msg": "k must be 1 to 10"}])
@@ -67,11 +94,34 @@ def ask(body: Ask):
         raise fail(400, "QUESTION_TOO_LONG", "The question is longer than 1,000 characters.")
     if not store.chunks:
         raise fail(409, "EMPTY_LIBRARY", "The library is empty. Upload a PDF first.")
-    hits = store.search(embed_query(question), body.k)
+    return question, store.search(embed_query(question), body.k)
+
+
+@app.post("/api/ask")
+def ask(body: Ask):
+    question, hits = prepare(body)
     try:
         return answer.ask(question, hits)
     except answer.LLMError as e:
         raise fail(STATUS[e.code], e.code, e.message) from None
+
+
+@app.post("/api/ask/stream")
+def ask_stream(body: Ask):
+    question, hits = prepare(body)
+    try:
+        events = answer.stream(question, hits)  # fails here if Ollama is down
+    except answer.LLMError as e:
+        raise fail(STATUS[e.code], e.code, e.message) from None
+
+    def lines():
+        try:
+            for ev in events:
+                yield json.dumps(ev) + "\n"
+        except answer.LLMError as e:
+            yield json.dumps({"type": "error", "code": e.code, "message": e.message}) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
 # Mounted last so /api routes win; skipped if the folder is missing.
