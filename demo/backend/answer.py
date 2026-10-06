@@ -14,7 +14,8 @@ Rules:
 2. After each sentence that uses a passage, add its number in square brackets, for example [2]. Use only numbers that appear in the context.
 3. Refer to a paper only by its title. Never write the name of any person: no authors, no "et al.", no researcher names.
 4. If the context does not answer the question, reply exactly: "The library does not contain an answer to this question."
-5. Keep the answer under 120 words."""
+"""
+
 NUM_PREDICT = 180  # caps answer length; writing is slow on CPU
 NUM_THREAD = 12  # one thread per CPU thread; measured faster than default
 TAIL = 60  # chars held back so author patterns split across tokens get scrubbed
