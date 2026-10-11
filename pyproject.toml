@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.142.2",
     "langchain>=1.4.3",
     "langchain-community>=0.4.2",
+    "langchain-docling>=3.0.0",
     "pydantic>=2.13.5",
     "pymupdf>=1.28.2",
     "pytest>=9.1.1",
