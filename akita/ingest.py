@@ -10,14 +10,22 @@ import re
 from pathlib import Path
 
 from docling.datamodel.base_models import InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions,AcceleratorOptions
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.datamodel.settings import settings as docling_settings
 from langchain_docling import DoclingLoader
 from langchain_docling.loader import ExportType
 
 from akita.exceptions import IngestError
 
+docling_settings.perf.page_batch_size = 1
+
 options = PdfPipelineOptions()
+
+options.do_ocr = False
+options.layout_batch_size = 1
+options.table_batch_size = 1
 options.accelerator_options = AcceleratorOptions(
     num_threads=4,
     device="auto"
@@ -81,5 +89,3 @@ def pdf_id(data):
     Used to generate a hash value for each document to be used as an id for each document 
     """
     return hashlib.sha256(data).hexdigest()[:12]
-
-# This function calls of it

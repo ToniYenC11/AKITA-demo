@@ -2,7 +2,6 @@ from pathlib import Path
 
 from akita import ingest
 
-
 DATA_ROOT = Path("data")
 
 def main():
@@ -23,8 +22,8 @@ def main():
 
         documents = ingest.load_doc(doc)
         doc_list.extend(documents)
-
-    print(doc_list[2]) # This is a test
+    print(doc_list[0]) # title 
+    print(doc_list[-1]) # last page
 
 if __name__ == "__main__":
     main()
