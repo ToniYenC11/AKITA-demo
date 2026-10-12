@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from docling.datamodel.base_models import InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.pipeline_options import PdfPipelineOptions,AcceleratorOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from langchain_docling import DoclingLoader
 from langchain_docling.loader import ExportType
@@ -18,19 +18,24 @@ from langchain_docling.loader import ExportType
 from akita.exceptions import IngestError
 
 options = PdfPipelineOptions()
+options.accelerator_options = AcceleratorOptions(
+    num_threads=4,
+    device="cuda"
+)
 options.do_formula_enrichment = True
 
 converter = DocumentConverter(
     format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
 )
 
-def load_doc(pdf_path: str|Path):
+def load_doc(pdf_path: str|Path, device):
     # First index: document count. Second index: Page number
     """
     Loads the document for processing
     
     Args:
         pdf_path (str | Path): Path to the PDF file
+        device (str): torch.device or 'cpu' 
     Returns:
         None
     """
@@ -40,7 +45,7 @@ def load_doc(pdf_path: str|Path):
     if not pdf_path.endswith(".pdf"):
         raise IngestError("NOT_PDF", "The file is not a PDF.")
     try:
-        pdf_loader = DoclingLoader(file_path=pdf_path,converter=converter) # Output is chunks, not markdown
+        pdf_loader = DoclingLoader(file_path=pdf_path,converter=converter,device=device) # Output is chunks, not markdown
         documents = pdf_loader.load()
         return documents
     except Exception as exc:

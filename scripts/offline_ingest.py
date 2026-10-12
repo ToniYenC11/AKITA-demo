@@ -2,6 +2,7 @@ from pathlib import Path
 
 from akita import ingest
 
+
 DATA_ROOT = Path("data")
 
 def main():
