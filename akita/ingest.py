@@ -28,7 +28,7 @@ converter = DocumentConverter(
     format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
 )
 
-def load_doc(pdf_path: str|Path, device):
+def load_doc(pdf_path: str|Path):
     # First index: document count. Second index: Page number
     """
     Loads the document for processing
@@ -45,7 +45,7 @@ def load_doc(pdf_path: str|Path, device):
     if not pdf_path.endswith(".pdf"):
         raise IngestError("NOT_PDF", "The file is not a PDF.")
     try:
-        pdf_loader = DoclingLoader(file_path=pdf_path,converter=converter,device=device) # Output is chunks, not markdown
+        pdf_loader = DoclingLoader(file_path=pdf_path,converter=converter) # Output is chunks, not markdown
         documents = pdf_loader.load()
         return documents
     except Exception as exc:
