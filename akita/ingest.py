@@ -20,7 +20,7 @@ from akita.exceptions import IngestError
 options = PdfPipelineOptions()
 options.accelerator_options = AcceleratorOptions(
     num_threads=4,
-    device="cuda"
+    device="auto"
 )
 options.do_formula_enrichment = True
 
