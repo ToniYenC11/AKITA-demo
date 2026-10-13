@@ -5,87 +5,118 @@ Contains the code for:
 - Extract chunking metadata (Date, Title, Headings)
 """
 
+from __future__ import annotations
+
 import hashlib
-import re
+import logging
 from pathlib import Path
 
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling_core.types.doc.document import DoclingDocument
 from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.datamodel.settings import settings as docling_settings
-from langchain_docling import DoclingLoader
-from langchain_docling.loader import ExportType
 
 from akita.exceptions import IngestError
 
-docling_settings.perf.page_batch_size = 1
+logger = logging.getLogger(__name__)
 
-options = PdfPipelineOptions()
+# Docling memory safety: one page in flight at a time. Raise once the corpus
+# runs clean and throughput matters more than peak RSS.
+PAGE_BATCH_SIZE = 1
+LAYOUT_BATCH_SIZE = 1
+TABLE_BATCH_SIZE = 1
+NUM_THREADS = 4
 
-options.do_ocr = False
-options.layout_batch_size = 1
-options.table_batch_size = 1
-options.accelerator_options = AcceleratorOptions(
-    num_threads=4,
-    device="auto"
-)
-options.do_formula_enrichment = True
+# OCR is off: the corpus is born-digital. Scanned PDFs will parse successfully
+# but yield almost no text — offline_ingest.py warns on low chunk counts.
+DO_OCR = False
+DO_FORMULA_ENRICHMENT = True
 
-converter = DocumentConverter(
-    format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
-)
+HASH_BLOCK_SIZE = 1 << 20
+ID_HASH_LEN = 12
 
-def load_doc(pdf_path: str|Path):
-    # First index: document count. Second index: Page number
-    """
-    Loads the document for processing
-    
+def build_converter(num_threads: int = NUM_THREADS) -> DocumentConverter:
+    """Construct a PDF converter for the corpus.
+
+    Built lazily rather than at import time so that importing this module does
+    not load Docling's layout models.
+
     Args:
-        pdf_path (str | Path): Path to the PDF file
-        device (str): torch.device or 'cpu' 
+        num_threads: Thread count for the accelerator backend.
+
     Returns:
-        None
+        A converter configured for born-digital PDFs with formula enrichment.
     """
-    
-    pdf_path = str(pdf_path) # just in case of Path class
-    
-    if not pdf_path.endswith(".pdf"):
-        raise IngestError("NOT_PDF", "The file is not a PDF.")
+    docling_settings.perf.page_batch_size = PAGE_BATCH_SIZE
+
+    options = PdfPipelineOptions()
+    options.do_ocr = DO_OCR
+    options.do_formula_enrichment = DO_FORMULA_ENRICHMENT
+    options.layout_batch_size = LAYOUT_BATCH_SIZE
+    options.table_batch_size = TABLE_BATCH_SIZE
+    options.accelerator_options = AcceleratorOptions(
+        num_threads=num_threads,
+        device="auto",
+    )
+
+    logger.info("Converter built | ocr=%s | threads=%d", DO_OCR, num_threads)
+    return DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+    )
+
+def pdf_id(pdf_path: Path, block_size: int = HASH_BLOCK_SIZE) -> str:
+    """Compute a stable content ID for a PDF without loading it into memory.
+
+    Args:
+        pdf_path: Path to the source PDF.
+        block_size: Bytes read per iteration.
+
+    Returns:
+        Truncated SHA-256 digest of the file bytes. Identical content under
+        different filenames yields the same ID; a re-exported copy of the same
+        paper does not.
+
+    Raises:
+        IngestError: If the file cannot be read.
+    """
+    digest = hashlib.sha256()
     try:
-        pdf_loader = DoclingLoader(file_path=pdf_path,converter=converter) # Output is chunks, not markdown
-        documents = pdf_loader.load()
-        return documents
+        with pdf_path.open("rb") as handle:
+            for block in iter(lambda: handle.read(block_size), b""):
+                digest.update(block)
+    except OSError as exc:
+        logger.error("Hash failed | path=%s", pdf_path)
+        raise IngestError("HASH_FAILED", f"Cannot read {pdf_path.name}.") from exc
+
+    return digest.hexdigest()[:ID_HASH_LEN]
+
+def load_doc(pdf_path: Path, converter: DocumentConverter) -> DoclingDocument:
+    """Parse a PDF into a structured document tree.
+
+    Args:
+        pdf_path: Path to the source PDF.
+        converter: Converter from :func:`build_converter`, reused across calls.
+
+    Returns:
+        Parsed document with its section tree and page provenance intact.
+
+    Raises:
+        IngestError: If the file is not a PDF or conversion fails.
+    """
+    if pdf_path.suffix.lower() != ".pdf":
+        raise IngestError("NOT_PDF", f"{pdf_path.name} is not a PDF.")
+
+    # PHI CONTACT: none — inputs are published literature PDFs.
+    try:
+        result = converter.convert(pdf_path)
     except Exception as exc:
-        raise IngestError("IngestionError", f"There is an error loading {pdf_path}. Ensure the file is not corrupted and try again.") from exc
-    
-# Chuking
-# TODO: Use context-aware chunking instead of pattern-aware chunking
+        logger.error("Conversion failed | path=%s", pdf_path)
+        raise IngestError(
+            "CONVERSION_FAILED",
+            f"Error loading {pdf_path.name}. Ensure the file is not corrupted.",
+        ) from exc
 
-#Regex to scrape 
-HEADING = re.compile(
-    r"^\d+(\.\d+)*\.?\s+[A-Z][^.]{2,80}$"
-    r"|^(Abstract|Introduction|Background|Related Work|Methods?|Methodology"
-    r"|Experiments?|Results|Discussion|Conclusions?|Limitations)\s*$",
-    re.IGNORECASE,
-)
-REFS = re.compile(r"^(\d+\.?\s+|[IVX]+\.?\s+)?(references|bibliography)$", re.IGNORECASE)
-EMAIL = re.compile(r"\S+@\S+\.\w+")
-NAME = r"[A-Z][A-Za-z'’-]+"
-ET_AL = re.compile(rf"{NAME}(?: and {NAME})? et al\.(?:\s*\(\d{{4}}\)|,\s*\d{{4}})?")
-AND_YEAR = re.compile(rf"{NAME} and {NAME} \(\d{{4}}\)")
-IEEE_CIT = re.compile(r'(?:\[\d+\]\s*)+')
-
-def scrub_authors(text:str):
-    """
-    Remove author names, the et.al, and the pattern (Name and Name, year) common on in-text citations in APA format
-    """
-    text = EMAIL.sub("[email removed]", text)
-    text = ET_AL.sub("prior work", text)
-    return AND_YEAR.sub("prior work", text)\
-        
-def pdf_id(data):
-    """
-    Used to generate a hash value for each document to be used as an id for each document 
-    """
-    return hashlib.sha256(data).hexdigest()[:12]
+    logger.debug("Parsed | file=%s", pdf_path.name)
+    return result.document
