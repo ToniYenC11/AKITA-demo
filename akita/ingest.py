@@ -11,12 +11,12 @@ import hashlib
 import logging
 from pathlib import Path
 
+from docling.datamodel.accelerator_options import AcceleratorOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
-from docling_core.types.doc.document import DoclingDocument
-from docling.datamodel.accelerator_options import AcceleratorOptions
-from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.datamodel.settings import settings as docling_settings
+from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling_core.types.doc.document import DoclingDocument
 
 from akita.exceptions import IngestError
 

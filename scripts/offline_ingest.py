@@ -10,19 +10,20 @@ the loop, and the exit code.
 """
 
 from __future__ import annotations
-from dotenv import load_dotenv
 
 import argparse
 import logging
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+from akita.config import get_dsn
 from akita.corpus import iter_pdfs
 from akita.exceptions import IngestError
 from akita.ingest import build_converter
 from akita.manifest import IngestManifest
 from akita.pipeline import ingest_document
-from akita.config import get_dsn
 
 logger = logging.getLogger("offline_ingest")
 load_dotenv()
