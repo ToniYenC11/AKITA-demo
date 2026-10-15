@@ -21,6 +21,7 @@ dependencies = [
     "pgvector>=0.5.1",
     "python-dotenv>=1.2.4",
     "sentence-transformers>=6.1.0",
+    "dotenv>=0.9.9",
 ]
 
 [build-system]
@@ -62,4 +63,11 @@ torchvision = [
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    "pytest-postgresql>=9.1.1",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["slow: requires real model loading or PDF parsing"]
+addopts = "-m 'not slow'"

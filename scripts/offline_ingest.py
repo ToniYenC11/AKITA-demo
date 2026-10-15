@@ -44,12 +44,18 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Re-process documents already present in the manifest.",
     )
+    parser.add_argument(
+        "--force-prune",
+        action="store_true",
+        help="Allow pruning more than the safety threshold of the corpus.",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     """Run one ingestion pass and return a process exit code."""
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, stream=sys.stdout)
+    load_dotenv()
     args = parse_args()
 
     if args.reindex:
@@ -58,18 +64,29 @@ def main() -> int:
         logger.warning("Dry run | nothing will be embedded, stored, or recorded")
 
     converter = build_converter()
+    seen: set[str] = set()
     indexed = skipped = failed = total_chunks = 0
 
     with IngestManifest(get_dsn()) as manifest:
         for pdf_path in iter_pdfs(args.data_root):
+            # Recorded before the try: a file that fails to parse keeps its
+            # existing chunks rather than being pruned over a transient error.
+            source_path = str(pdf_path.relative_to(args.data_root))
+            seen.add(source_path)
+
             try:
                 chunk_count = ingest_document(
-                    pdf_path, converter, manifest, force=args.reindex, dry_run=args.dry_run
+                    pdf_path,
+                    source_path,
+                    converter,
+                    manifest,
+                    force=args.reindex,
+                    dry_run=args.dry_run,
                 )
             except IngestError as exc:
                 # One bad PDF must not abort a corpus-wide run.
                 failed += 1
-                logger.error("Ingest failed | file=%s | %s", pdf_path.name, exc)
+                logger.error("Ingest failed | file=%s | %s", source_path, exc)
                 continue
 
             if chunk_count:
@@ -78,12 +95,21 @@ def main() -> int:
             else:
                 skipped += 1
 
+        # Guarded by `seen`: an empty or unreadable corpus directory must not
+        # be read as "every document was deleted".
+        if seen and not args.dry_run:
+            try:
+                pruned = manifest.prune(seen, force=args.force_prune)
+                if pruned:
+                    logger.info("Pruned | documents=%d", pruned)
+            except RuntimeError as exc:
+                # Refusing to prune must not discard the ingest work that
+                # already committed, but the run is still a failure.
+                failed += 1
+                logger.error("Prune refused | %s", exc)
+
     logger.info(
-        "Run complete | indexed=%d | skipped=%d | failed=%d | chunks=%d",
-        indexed, skipped, failed, total_chunks,
+        "Run complete | dry_run=%s | processed=%d | skipped=%d | failed=%d | chunks=%d",
+        args.dry_run, indexed, skipped, failed, total_chunks,
     )
     return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

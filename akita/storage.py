@@ -1,3 +1,4 @@
+from __future__ import annotations
 import psycopg
 from akita.chunking import Chunk
 import logging
@@ -33,6 +34,10 @@ def upsert_document(
 
     with conn.transaction():
         conn.execute(
+            "DELETE FROM ingested_documents WHERE source_path = %s AND doc_id <> %s",
+            (source_path, doc_id),
+        )
+        conn.execute(
             "INSERT INTO ingested_documents (doc_id, filename, chunk_count) "
             "VALUES (%s, %s, %s) "
             "ON CONFLICT (doc_id) DO UPDATE SET "
@@ -40,13 +45,13 @@ def upsert_document(
             "ingested_at = now()",
             (doc_id, filename, len(chunks)),
         )
+        conn.execute("DELETE FROM chunks WHERE doc_id = %s", (doc_id,))
 
         with conn.cursor() as cur:
             cur.executemany(
                 "INSERT INTO chunks "
                 "(chunk_id, doc_id, parent_id, text, heading_path, page_no, embedding) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (chunk_id) DO UPDATE SET "
                 "text = EXCLUDED.text, embedding = EXCLUDED.embedding",
                 [
                     (c.chunk_id, doc_id, c.parent_id, c.text,

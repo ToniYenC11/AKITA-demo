@@ -7,10 +7,12 @@ CREATE TABLE IF NOT EXISTS index_metadata (
 );
 CREATE TABLE IF NOT EXISTS ingested_documents (
     doc_id       TEXT PRIMARY KEY,
-    filename     TEXT NOT NULL,
+    source_path     TEXT NOT NULL,
     chunk_count  INTEGER NOT NULL,
     ingested_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS ingested_documents_source_path
+    ON ingested_documents (source_path);
 
 CREATE TABLE IF NOT EXISTS chunks (
     chunk_id     TEXT PRIMARY KEY,
