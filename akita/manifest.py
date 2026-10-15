@@ -38,7 +38,7 @@ class IngestManifest:
         Args:
             path: Location of the SQLite manifest file.
         """
-        self._conn = psycopg.connect(dsn)
+        self._conn = psycopg.connect(dsn, autocommit=True)
         self._conn.execute(SCHEMA_PATH.read_text())
         self._conn.commit()
         
@@ -97,7 +97,7 @@ class IngestManifest:
         """
         keep_list = list(keep)
 
-        with self._conn.cursor() as cur:
+        with self._conn.transaction(), self._conn.cursor() as cur:
             total = cur.execute(
                 "SELECT count(*) FROM ingested_documents"
             ).fetchone()[0]
@@ -123,7 +123,8 @@ class IngestManifest:
                 "DELETE FROM ingested_documents "
                 "WHERE NOT (source_path = ANY(%s))",
                 (keep_list,),
-            ) 
+            )
+            return cur.rowcount
 
     def close(self) -> None:
         """Close the database connection."""

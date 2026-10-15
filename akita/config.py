@@ -13,19 +13,22 @@ from urllib.parse import quote_plus
 import os
 
 DSN_ENV_VAR = "AKITA_DSN"
-REQUIRED_PARTS = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
+DATABASE_VAR = "POSTGRES_DB"
+TEST_DATABASE_VAR = "POSTGRES_TEST_DB"
+SERVER_PARTS = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST", "POSTGRES_PORT")
 
-DEFAULT_HOST = "localhost"
-DEFAULT_PORT = "5432"
 
-
-def get_dsn() -> str:
+def get_dsn(database_var: str = DATABASE_VAR) -> str:
     """Return the Postgres connection string.
 
     Prefers AKITA_DSN when set, so a deployed node can point at a managed
     database without the component variables. Otherwise assembles the DSN from
     the same POSTGRES_* variables that configure the local container, keeping
-    one source of truth for the credentials.
+    one source of truth for the credentials. AKITA_DSN applies only to the
+    main database, so a test run can never fall through to it.
+
+    Args:
+        database_var: Variable that names the database.
 
     Returns:
         A libpq connection string.
@@ -35,20 +38,21 @@ def get_dsn() -> str:
             The message names the missing variables but never their values.
     """
     dsn = os.environ.get(DSN_ENV_VAR)
-    if dsn:
+    if dsn and database_var == DATABASE_VAR:
         return dsn
 
-    missing = [name for name in REQUIRED_PARTS if not os.environ.get(name)]
+    required = (*SERVER_PARTS, database_var)
+    missing = [name for name in required if not os.environ.get(name)]
     if missing:
         raise RuntimeError(
-            f"Database not configured. Set {DSN_ENV_VAR}, or these: {', '.join(missing)}. "
+            f"Database not configured. Set these: {', '.join(missing)}. "
             "Copy .env.example to .env and fill it in."
         )
 
     user = quote_plus(os.environ["POSTGRES_USER"])
     password = quote_plus(os.environ["POSTGRES_PASSWORD"])
-    database = os.environ["POSTGRES_DB"]
-    host = os.environ.get("POSTGRES_HOST", DEFAULT_HOST)
-    port = os.environ.get("POSTGRES_PORT", DEFAULT_PORT)
+    host = os.environ["POSTGRES_HOST"]
+    port = os.environ["POSTGRES_PORT"]
+    database = os.environ[database_var]
 
     return f"postgresql://{user}:{password}@{host}:{port}/{database}"

@@ -12,15 +12,15 @@ suite never loads the real model.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from urllib.parse import urlparse
 
 import psycopg
 import pytest
+from dotenv import load_dotenv
 
 from akita.chunking import Chunk
-from akita.config import get_dsn
+from akita.config import TEST_DATABASE_VAR, get_dsn
 from akita.embedding import EMBEDDING_DIM
 from akita.manifest import IngestManifest
 
@@ -28,6 +28,8 @@ from akita.manifest import IngestManifest
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "akita" / "schema.sql"
 
 TEST_DB_SUFFIX = "_test"
+
+load_dotenv()
 
 @pytest.fixture
 def clean_db() -> str:
@@ -40,14 +42,9 @@ def clean_db() -> str:
         The test DSN.
 
     Raises:
-        RuntimeError: If AKITA_TEST_DSN is unset or names a non-test database.
+        RuntimeError: If POSTGRES_TEST_DB is unset or names a non-test database.
     """
-    dsn = os.environ.get("AKITA_TEST_DSN")
-    if not dsn:
-        raise RuntimeError(
-            "AKITA_TEST_DSN is not set. Tests drop tables and must never run "
-            "against the working index."
-        )
+    dsn = get_dsn(TEST_DATABASE_VAR)
 
     database = urlparse(dsn).path.lstrip("/")
     if not database.endswith(TEST_DB_SUFFIX):

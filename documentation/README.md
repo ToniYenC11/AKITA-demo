@@ -128,7 +128,12 @@ Fill in `HF_TOKEN` with a Hugging Face access token.
 The other values work as they are for a local database.
 
 `akita/config.py` reads `AKITA_DSN` first.
-If it is not set, it builds the connection string from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST` (default `localhost`), and `POSTGRES_PORT` (default `5432`).
+If it is not set, it builds the connection string from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`, and `POSTGRES_DB`.
+All five are required, and the code has no default values for them.
+The tests use `POSTGRES_TEST_DB` in place of `POSTGRES_DB` and never read `AKITA_DSN`.
+
+`docker-compose.yml` reads the same `POSTGRES_PORT` for the host side of the port mapping.
+If another PostgreSQL server already uses that port on your machine, select a free port, for example `5011`.
 
 ### 3. Start the database
 
@@ -153,8 +158,9 @@ Nothing applies `akita/schema.sql` automatically, and the file does not enable t
 Run both steps by hand, before the first ingest:
 
 ```bash
-docker compose exec -T postgres psql -U akita -d akita -c "CREATE EXTENSION IF NOT EXISTS vector;"
-docker compose exec -T postgres psql -U akita -d akita < akita/schema.sql
+set -a; source .env; set +a
+docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS vector;"
+docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < akita/schema.sql
 ```
 
 The order matters.
