@@ -11,6 +11,7 @@ This module does NOT parse, chunk, or store chunk content.
 from __future__ import annotations
 
 import logging
+import psycopg
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,18 +37,17 @@ class IngestManifest:
         path: Location of the backing SQLite file.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, dsn: str) -> None:
         """Open the manifest, creating the file and schema if absent.
 
         Args:
             path: Location of the SQLite manifest file.
         """
-        self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path)
+        self._conn = psycopg.connect(dsn)
         self._conn.execute(SCHEMA)
         self._conn.commit()
-        logger.info("Manifest ready | path=%s", path)
+        
+        logger.info("Manifest ready")
 
     def __enter__(self) -> IngestManifest:
         """Return self for use in a ``with`` block."""
@@ -62,31 +62,23 @@ class IngestManifest:
         """Close the underlying connection."""
         self.close()
 
+    @property
+    def connection(self) -> psycopg.Connection:
+        """The open connection, shared so writes can join one transaction."""
+        return self._conn
+    
     def is_ingested(self, doc_id: str) -> bool:
         """Return True if a document with this content hash was already indexed."""
         row = self._conn.execute(
-            "SELECT 1 FROM ingested_documents WHERE doc_id = ?", (doc_id,)
+            "SELECT 1 FROM ingested_documents WHERE doc_id = %s", (doc_id,)
         ).fetchone()
         return row is not None
 
-    def record(self, doc_id: str, filename: str, chunk_count: int) -> None:
-        """Mark a document as fully indexed.
-
-        Args:
-            doc_id: Content hash of the source PDF.
-            filename: Source filename, for human-readable audit.
-            chunk_count: Number of chunks written for this document.
-        """
-        self._conn.execute(
-            "INSERT OR REPLACE INTO ingested_documents "
-            "(doc_id, filename, chunk_count, ingested_at) VALUES (?, ?, ?, ?)",
-            (doc_id, filename, chunk_count, datetime.now(timezone.utc).isoformat()),
-        )
-        self._conn.commit()
-
     def forget(self, doc_id: str) -> None:
-        """Remove a document's record so the next run re-processes it."""
-        self._conn.execute("DELETE FROM ingested_documents WHERE doc_id = ?", (doc_id,))
+        """Remove a document and, by cascade, all of its chunks."""
+        self._conn.execute(
+            "DELETE FROM ingested_documents WHERE doc_id = %s", (doc_id,)
+        )
         self._conn.commit()
 
     def close(self) -> None:

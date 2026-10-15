@@ -14,13 +14,12 @@ from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTok
 from transformers import AutoTokenizer
 
 from akita.ingest import ID_HASH_LEN
+from akita.embedding import EMBEDDING_MODEL_ID, MAX_CHUNK_TOKENS
 
 logger = logging.getLogger(__name__)
 
 # The chunker tokenizer MUST match the embedding model. A chunk longer than the
 # embedder's window is truncated at embed time and becomes silently unsearchable.
-EMBEDDING_MODEL_ID = "BAAI/bge-base-en-v1.5"
-MAX_CHUNK_TOKENS = 512
 MERGE_PEERS = True
 
 # Dropped wholesale: high token cost, near-zero answer value.

@@ -10,6 +10,7 @@ the loop, and the exit code.
 """
 
 from __future__ import annotations
+from dotenv import load_dotenv
 
 import argparse
 import logging
@@ -21,12 +22,13 @@ from akita.exceptions import IngestError
 from akita.ingest import build_converter
 from akita.manifest import IngestManifest
 from akita.pipeline import ingest_document
+from akita.config import get_dsn
 
 logger = logging.getLogger("offline_ingest")
+load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_ROOT = PROJECT_ROOT / "data"
-DEFAULT_MANIFEST_PATH = PROJECT_ROOT / "data" / "ingest_manifest.sqlite"
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
@@ -35,7 +37,6 @@ def parse_args() -> argparse.Namespace:
     """Parse command-line arguments for the ingestion run."""
     parser = argparse.ArgumentParser(description="Index a PDF corpus for retrieval.")
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
-    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST_PATH)
     parser.add_argument("--dry-run",action="store_true",
                         help="Parse and chunk without embedding, storing, or recording to the manifest.")
     parser.add_argument(
@@ -59,7 +60,7 @@ def main() -> int:
     converter = build_converter()
     indexed = skipped = failed = total_chunks = 0
 
-    with IngestManifest(args.manifest) as manifest:
+    with IngestManifest(get_dsn()) as manifest:
         for pdf_path in iter_pdfs(args.data_root):
             try:
                 chunk_count = ingest_document(

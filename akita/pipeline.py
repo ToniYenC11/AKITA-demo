@@ -17,7 +17,8 @@ from docling.document_converter import DocumentConverter
 from akita.chunking import build_chunks
 from akita.ingest import load_doc, pdf_id
 from akita.manifest import IngestManifest
-from akita.indexing import upsert_chunks
+from akita.storage import upsert_document
+from akita.embedding import embed_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -81,9 +82,9 @@ def ingest_document(
         )
         return len(chunks)
 
-    written = upsert_chunks(chunks)
+    embeddings = embed_chunks(chunks)
+    written = upsert_document(manifest.connection, doc_id, pdf_path.name, chunks, embeddings)
 
     # Manifest last: chunks must be durable before the document counts as done.
-    manifest.record(doc_id, pdf_path.name, written)
     logger.info("Indexed | file=%s | doc_id=%s | chunks=%d", pdf_path.name, doc_id, written)
     return written
