@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 import psycopg
 import pytest
@@ -23,17 +24,37 @@ from akita.config import get_dsn
 from akita.embedding import EMBEDDING_DIM
 from akita.manifest import IngestManifest
 
+
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "akita" / "schema.sql"
 
+TEST_DB_SUFFIX = "_test"
 
 @pytest.fixture
 def clean_db() -> str:
     """Return a DSN pointing at a database with an empty, current schema.
 
-    Drops and recreates the tables rather than truncating, so a schema change
-    cannot leave a stale column behind and mask a failure.
+    Refuses any database whose name does not end in _test: this fixture drops
+    tables, and a mistyped environment would otherwise destroy a real index.
+
+    Returns:
+        The test DSN.
+
+    Raises:
+        RuntimeError: If AKITA_TEST_DSN is unset or names a non-test database.
     """
-    dsn = os.environ.get("AKITA_TEST_DSN") or get_dsn()
+    dsn = os.environ.get("AKITA_TEST_DSN")
+    if not dsn:
+        raise RuntimeError(
+            "AKITA_TEST_DSN is not set. Tests drop tables and must never run "
+            "against the working index."
+        )
+
+    database = urlparse(dsn).path.lstrip("/")
+    if not database.endswith(TEST_DB_SUFFIX):
+        raise RuntimeError(
+            f"Refusing to run against database {database!r}: "
+            f"the name must end in {TEST_DB_SUFFIX!r}."
+        )
 
     with psycopg.connect(dsn) as conn:
         conn.execute("DROP TABLE IF EXISTS chunks, ingested_documents, index_metadata")
@@ -41,7 +62,6 @@ def clean_db() -> str:
         conn.commit()
 
     return dsn
-
 
 @pytest.fixture
 def manifest(clean_db: str) -> IngestManifest:
