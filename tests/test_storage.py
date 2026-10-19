@@ -77,3 +77,16 @@ def test_failed_write_leaves_nothing(manifest):
 
     manifest.connection.rollback()
     assert manifest.is_ingested(doc_id) is False
+
+def test_writes_survive_close(clean_db: str) -> None:
+    # Writes must be visible after the manifest closes
+    with IngestManifest(clean_db) as manifest:
+        manifest.is_ingested("000000000000")
+        upsert_document(
+            manifest.connection, "000000000000", "paper.pdf",
+            make_chunks("000000000000", 2), fake_embeddings(2),
+        )
+
+    with psycopg.connect(clean_db) as conn:
+        count = conn.execute("SELECT count(*) FROM ingested_documents").fetchone()[0]
+    assert count == 1
