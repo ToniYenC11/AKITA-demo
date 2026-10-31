@@ -1,0 +1,12 @@
+- id: q001
+  question: What sensitivity did the model achieve on the external test set?
+  expect_text:
+    - "sensitivity"
+  expect_doc: null
+  note: Numeric result, tests exact-term retrieval.
+
+- id: q002
+  question: How did they handle class imbalance during training?
+  expect_text:
+    - "class imbalance"
+  note: Paraphrase-friendly, tests dense retrieval.
