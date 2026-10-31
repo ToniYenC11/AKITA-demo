@@ -114,3 +114,6 @@ def main() -> int:
         args.dry_run, indexed, skipped, failed, total_chunks,
     )
     return 1 if failed else 0
+
+if __name__ == "__main__":
+    sys.exit(main())

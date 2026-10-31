@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Chunking imports these so chunk sizing matches the model's context window.
-EMBEDDING_MODEL_ID = "BAAI/bge-m3"
+EMBEDDING_MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
 EMBEDDING_DIM = 1024
 MAX_CHUNK_TOKENS = 512
 
