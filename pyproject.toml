@@ -1,19 +1,14 @@
 [project]
 name = "akita"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "Retrieval-augmented question answering over research paper PDFs."
 requires-python = ">=3.12"
 dependencies = [
     "docling>=2.134.0",
     "torch",
     "torchvision",
     "fastapi>=0.142.2",
-    "langchain>=1.4.3",
-    "langchain-community>=0.4.2",
-    "langchain-docling>=3.0.0",
     "pydantic>=2.13.5",
-    "pymupdf>=1.28.2",
     "pyyaml>=6.0.3",
     "transformers>=5.18.0",
     "uvicorn>=0.54.0",
@@ -22,6 +17,8 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "sentence-transformers>=6.1.0",
     "dotenv>=0.9.9",
+    "httpx>=0.28.1",
+    "docling-ibm-models[opencv-python-headless]>=4.0.3",
 ]
 
 [build-system]

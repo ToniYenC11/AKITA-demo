@@ -19,10 +19,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from akita.config import get_dsn
-from akita.corpus import iter_pdfs
+from akita.corpus import iter_pdfs, source_path_of
 from akita.exceptions import IngestError
 from akita.ingest import build_converter
-from akita.manifest import IngestManifest
+from akita.manifest import IngestManifest, index_mismatches, write_index_metadata
 from akita.pipeline import ingest_document
 
 logger = logging.getLogger("offline_ingest")
@@ -32,6 +32,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_ROOT = PROJECT_ROOT / "data"
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+
+# Distinct from 1 (some files failed): nothing was attempted.
+EXIT_INDEX_MISMATCH = 2
 
 
 def parse_args() -> argparse.Namespace:
@@ -64,21 +67,35 @@ def main() -> int:
     if args.dry_run:
         logger.warning("Dry run | nothing will be embedded, stored, or recorded")
 
-    converter = build_converter()
     seen: set[str] = set()
     indexed = skipped = failed = total_chunks = 0
 
     with IngestManifest(get_dsn()) as manifest:
+        mismatches = index_mismatches(manifest.connection)
+        if mismatches and not args.reindex:
+            for problem in mismatches:
+                logger.log(
+                    logging.WARNING if args.dry_run else logging.CRITICAL,
+                    "Index model mismatch | %s", problem,
+                )
+            if not args.dry_run:
+                # New vectors would mix with old ones of the same dimension,
+                # which Postgres accepts and search silently gets wrong.
+                logger.critical("Refusing to ingest | re-run with --reindex")
+                return EXIT_INDEX_MISMATCH
+
+        converter = build_converter()
+
         for pdf_path in iter_pdfs(args.data_root):
             # Recorded before the try: a file that fails to parse keeps its
             # existing chunks rather than being pruned over a transient error.
-            source_path = str(pdf_path.relative_to(args.data_root))
+            source_path = source_path_of(pdf_path, args.data_root)
             seen.add(source_path)
 
             try:
                 chunk_count = ingest_document(
                     pdf_path,
-                    source_path,
+                    args.data_root,
                     converter,
                     manifest,
                     force=args.reindex,
@@ -109,11 +126,20 @@ def main() -> int:
                 failed += 1
                 logger.error("Prune refused | %s", exc)
 
+        # Only a clean run proves every stored vector came from this model. A
+        # reindex that failed part-way leaves old vectors, so the next run
+        # must still demand --reindex.
+        if not args.dry_run and not failed:
+            write_index_metadata(manifest.connection)
+        elif not args.dry_run and mismatches:
+            logger.warning("Index metadata not updated | the reindex had failures")
+
     logger.info(
         "Run complete | dry_run=%s | processed=%d | skipped=%d | failed=%d | chunks=%d",
         args.dry_run, indexed, skipped, failed, total_chunks,
     )
     return 1 if failed else 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
