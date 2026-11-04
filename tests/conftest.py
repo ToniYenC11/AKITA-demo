@@ -24,7 +24,6 @@ from akita.config import TEST_DATABASE_VAR, get_dsn
 from akita.embedding import EMBEDDING_DIM
 from akita.manifest import IngestManifest
 
-
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "akita" / "schema.sql"
 
 TEST_DB_SUFFIX = "_test"

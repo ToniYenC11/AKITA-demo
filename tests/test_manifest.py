@@ -10,9 +10,16 @@ from __future__ import annotations
 
 import pytest
 
-from akita.manifest import IngestManifest
+from akita.exceptions import IndexMismatchError
+from akita.manifest import (
+    IngestManifest,
+    check_index_compatible,
+    expected_index_metadata,
+    index_mismatches,
+    read_index_metadata,
+    write_index_metadata,
+)
 from akita.storage import upsert_document
-
 from tests.conftest import fake_embeddings, make_chunks
 
 
@@ -124,3 +131,58 @@ def test_subdirectories_are_distinct_documents(manifest: IngestManifest) -> None
 
     assert manifest.prune({"cervai/methods.pdf"}, force=True) == 1
     assert manifest.is_ingested("000000000000") is True
+
+
+def test_relocate_moves_the_record(manifest: IngestManifest) -> None:
+    """A renamed file keeps its document and chunks under the new path."""
+    _index(manifest, "000000000000", "old.pdf", chunks=3)
+    manifest.relocate("000000000000", "new.pdf")
+
+    assert manifest.stored_path("000000000000") == "new.pdf"
+    chunks = manifest.connection.execute("SELECT count(*) FROM chunks").fetchone()[0]
+    assert chunks == 3
+
+
+def test_relocate_replaces_stale_holder_of_the_path(manifest: IngestManifest) -> None:
+    """The document that held the new path is stale and is removed."""
+    _index(manifest, "000000000000", "a.pdf")
+    _index(manifest, "000000000001", "b.pdf")
+    manifest.relocate("000000000000", "b.pdf")
+
+    assert manifest.stored_path("000000000000") == "b.pdf"
+    assert manifest.is_ingested("000000000001") is False
+
+
+def test_empty_index_has_no_mismatch(manifest: IngestManifest) -> None:
+    """A new database accepts any model."""
+    assert index_mismatches(manifest.connection) == []
+
+
+def test_chunks_without_metadata_are_a_mismatch(manifest: IngestManifest) -> None:
+    """An index from before the metadata record has an unknown model."""
+    _index(manifest, "000000000000", "paper.pdf")
+    assert index_mismatches(manifest.connection) != []
+    with pytest.raises(IndexMismatchError):
+        check_index_compatible(manifest.connection)
+
+
+def test_written_metadata_matches(manifest: IngestManifest) -> None:
+    """After a recorded run, the index agrees with the code."""
+    _index(manifest, "000000000000", "paper.pdf")
+    write_index_metadata(manifest.connection)
+
+    assert read_index_metadata(manifest.connection) == expected_index_metadata()
+    check_index_compatible(manifest.connection)
+
+
+def test_other_model_is_a_mismatch(manifest: IngestManifest) -> None:
+    """Vectors from another model of the same dimension are detected."""
+    _index(manifest, "000000000000", "paper.pdf")
+    write_index_metadata(manifest.connection)
+    manifest.connection.execute(
+        "UPDATE index_metadata SET value = 'BAAI/bge-m3' WHERE key = 'embedding_model'"
+    )
+
+    problems = index_mismatches(manifest.connection)
+    assert len(problems) == 1
+    assert "embedding_model" in problems[0]

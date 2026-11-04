@@ -6,8 +6,8 @@ import pytest
 from akita.embedding import EMBEDDING_DIM
 from akita.manifest import IngestManifest
 from akita.storage import upsert_document
-
 from tests.conftest import fake_embeddings, make_chunks
+
 
 def test_reingest_removes_surplus_chunks(manifest):
     """A document yielding fewer chunks must not leave orphans behind."""
