@@ -2,6 +2,12 @@
 include .env
 export
 
+# PyTorch build: gpu or cpu. Override with make ingest EXTRA=cpu
+EXTRA ?= gpu
+
+# Extra script flags. Example: make ingest ARGS=--reindex
+ARGS ?=
+
 up:
 	docker compose up -d
 	@docker compose exec postgres pg_isready -U $(POSTGRES_USER)
@@ -13,10 +19,10 @@ psql:
 	docker compose exec postgres psql -U $${POSTGRES_USER} -d $${POSTGRES_DB}
 
 ingest:
-	uv run python scripts/offline_ingest.py --data-root ./data
+	uv run --extra $(EXTRA) python scripts/offline_ingest.py --data-root ./data $(ARGS)
 
 eval:
-	uv run python evaluation/run_eval.py
+	uv run --extra $(EXTRA) python evaluation/run_eval.py
 
 test:
-	uv run pytest tests/ -v
+	uv run --extra $(EXTRA) pytest tests/ -v
