@@ -44,16 +44,30 @@ def get_model() -> SentenceTransformer:
         The model, on CUDA when available.
     """
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    logger.info("Loading embedder | model=%s | device=%s", EMBEDDING_MODEL_ID, device)
-    return SentenceTransformer(EMBEDDING_MODEL_ID, device=device)
+    # Half precision halves VRAM; CPUs run float32 faster.
+    dtype = torch.bfloat16 if device == "cuda" else torch.float32
+    logger.info(
+        "Loading embedder | model=%s | device=%s | dtype=%s",
+        EMBEDDING_MODEL_ID, device, dtype,
+    )
+    return SentenceTransformer(
+        EMBEDDING_MODEL_ID, device=device, model_kwargs={"dtype": dtype}
+    )
 
 
-def embed_texts(texts: list[str], batch_size: int = EMBED_BATCH_SIZE) -> list[list[float]]:
+def embed_texts(
+    texts: list[str],
+    batch_size: int = EMBED_BATCH_SIZE,
+    as_query: bool = False,
+) -> list[list[float]]:
     """Embed a list of strings.
 
     Args:
         texts: Strings to embed.
         batch_size: Texts per forward pass.
+        as_query: Use the model's query prompt instead of its document
+            prompt. Qwen3-Embedding is asymmetric: questions carry an
+            instruction prefix, passages do not.
 
     Returns:
         One vector per input, in the same order.
@@ -61,7 +75,9 @@ def embed_texts(texts: list[str], batch_size: int = EMBED_BATCH_SIZE) -> list[li
     if not texts:
         return []
 
-    vectors = get_model().encode(
+    model = get_model()
+    encode = model.encode_query if as_query else model.encode_document
+    vectors = encode(
         texts,
         batch_size=batch_size,
         normalize_embeddings=NORMALIZE,
@@ -92,7 +108,8 @@ def embed_query(question: str) -> list[float]:
     """Embed a question for retrieval.
 
     Uses the same model as :func:`embed_chunks`; a different model would place
-    the query in an unrelated coordinate space.
+    the query in an unrelated coordinate space. The model's query prompt is
+    added here, so callers pass the question unmodified.
 
     Args:
         question: The user's question, unmodified.
@@ -100,4 +117,4 @@ def embed_query(question: str) -> list[float]:
     Returns:
         A single vector.
     """
-    return embed_texts([question])[0]
+    return embed_texts([question], as_query=True)[0]

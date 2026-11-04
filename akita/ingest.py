@@ -35,7 +35,7 @@ DO_OCR = False
 DO_FORMULA_ENRICHMENT = True
 
 HASH_BLOCK_SIZE = 1 << 20
-ID_HASH_LEN = 12
+
 
 def build_converter(num_threads: int = NUM_THREADS) -> DocumentConverter:
     """Construct a PDF converter for the corpus.
@@ -74,7 +74,7 @@ def pdf_id(pdf_path: Path, block_size: int = HASH_BLOCK_SIZE) -> str:
         block_size: Bytes read per iteration.
 
     Returns:
-        Truncated SHA-256 digest of the file bytes. Identical content under
+        Full SHA-256 hex digest of the file bytes. Identical content under
         different filenames yields the same ID; a re-exported copy of the same
         paper does not.
 
@@ -90,7 +90,7 @@ def pdf_id(pdf_path: Path, block_size: int = HASH_BLOCK_SIZE) -> str:
         logger.error("Hash failed | path=%s", pdf_path)
         raise IngestError("HASH_FAILED", f"Cannot read {pdf_path.name}.") from exc
 
-    return digest.hexdigest()[:ID_HASH_LEN]
+    return digest.hexdigest()
 
 def load_doc(pdf_path: Path, converter: DocumentConverter) -> DoclingDocument:
     """Parse a PDF into a structured document tree.
@@ -112,10 +112,11 @@ def load_doc(pdf_path: Path, converter: DocumentConverter) -> DoclingDocument:
     try:
         result = converter.convert(pdf_path)
     except Exception as exc:
-        logger.error("Conversion failed | path=%s", pdf_path)
+        # The cause may be the environment, not the file, so log the trace.
+        logger.exception("Conversion failed | path=%s", pdf_path)
         raise IngestError(
             "CONVERSION_FAILED",
-            f"Error loading {pdf_path.name}. Ensure the file is not corrupted.",
+            f"Error loading {pdf_path.name}: {type(exc).__name__}: {exc}",
         ) from exc
 
     logger.debug("Parsed | file=%s", pdf_path.name)

@@ -9,8 +9,8 @@ count, whether subdirectories are included — live in one place.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -39,3 +39,8 @@ def iter_pdfs(data_root: Path) -> Iterator[Path]:
     for path in sorted(data_root.rglob("*")):
         if path.is_file() and path.suffix.lower() == PDF_SUFFIX:
             yield path
+
+
+def source_path_of(pdf_path: Path, data_root: Path) -> str:
+    """Path recorded for a PDF: relative, POSIX form."""
+    return pdf_path.relative_to(data_root).as_posix()

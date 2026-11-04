@@ -1,7 +1,10 @@
 from __future__ import annotations
-import psycopg
-from akita.chunking import Chunk
+
 import logging
+
+import psycopg
+
+from akita.chunking import Chunk
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +54,7 @@ def upsert_document(
             cur.executemany(
                 "INSERT INTO chunks "
                 "(chunk_id, doc_id, parent_id, text, heading_path, page_no, embedding) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s) ",
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 [
                     (c.chunk_id, doc_id, c.parent_id, c.text,
                      list(c.heading_path), c.page_no, e)

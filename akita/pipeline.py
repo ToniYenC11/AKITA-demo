@@ -2,9 +2,9 @@
 pipeline.py — Per-document ingestion pipeline for the Akita RAG corpus.
 
 Composes hashing, parsing, chunking, indexing, and manifest recording into a
-single document-level unit of work. Ordering matters: the manifest is written
-last, so a crash mid-document leaves that document unmarked and therefore
-retried on the next run.
+single document-level unit of work. The document row and its chunks are
+written in one transaction, so a crash mid-document leaves nothing recorded
+and the document is retried on the next run.
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ from pathlib import Path
 from docling.document_converter import DocumentConverter
 
 from akita.chunking import build_chunks
+from akita.corpus import source_path_of
+from akita.embedding import embed_chunks
 from akita.ingest import load_doc, pdf_id
 from akita.manifest import IngestManifest
 from akita.storage import upsert_document
-from akita.embedding import embed_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ DRY_RUN_PREVIEW_COUNT = 3
 
 def ingest_document(
     pdf_path: Path,
-    source_path: str,
+    data_root: Path,
     converter: DocumentConverter,
     manifest: IngestManifest,
     force: bool = False,
@@ -39,8 +40,9 @@ def ingest_document(
 
     Args:
         pdf_path: Absolute path to the source PDF.
-        source_path: Path relative to the corpus root, computed by the caller
-            so that it matches the set passed to prune exactly.
+        data_root: Corpus root. The recorded source path is relative to it,
+            computed by :func:`akita.corpus.source_path_of` so that it
+            matches the set the caller passes to prune.
         converter: Converter reused across documents.
         manifest: Open manifest, whose connection carries the write transaction.
         force: Re-process the document even if the manifest has it.
@@ -53,9 +55,17 @@ def ingest_document(
     Raises:
         IngestError: If hashing or conversion fails.
     """
+    source_path = source_path_of(pdf_path, data_root)
     doc_id = pdf_id(pdf_path)
+    stored = manifest.stored_path(doc_id)
 
-    if manifest.is_ingested(doc_id) and not force:
+    if stored is not None and not force:
+        # A renamed file keeps its content hash. Follow the move only when the
+        # old path is gone: two files with the same content would otherwise
+        # take the record from each other on every run.
+        if stored != source_path and not dry_run and not (data_root / stored).is_file():
+            manifest.relocate(doc_id, source_path)
+            logger.info("Relocated | from=%s | to=%s | doc_id=%s", stored, source_path, doc_id)
         logger.info("Skipped, already indexed | file=%s | doc_id=%s", source_path, doc_id)
         return 0
 

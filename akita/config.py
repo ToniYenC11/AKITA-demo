@@ -4,13 +4,14 @@ Centralises settings that differ between a developer machine and a deployed
 node. Secrets are read from the environment, never from source or pyproject.
 
 Usage:
-    from akita.config import get_dsn
+    from akita.config import get_dsn, get_generation_settings
 """
 
 from __future__ import annotations
-from urllib.parse import quote_plus
 
 import os
+from dataclasses import dataclass
+from urllib.parse import quote_plus
 
 DSN_ENV_VAR = "AKITA_DSN"
 DATABASE_VAR = "POSTGRES_DB"
@@ -56,3 +57,36 @@ def get_dsn(database_var: str = DATABASE_VAR) -> str:
     database = os.environ[database_var]
 
     return f"postgresql://{user}:{password}@{host}:{port}/{database}"
+
+OLLAMA_URL_VAR = "OLLAMA_URL"
+GENERATION_MODEL_VAR = "GENERATION_MODEL_ID"
+
+
+@dataclass(frozen=True)
+class GenerationSettings:
+    """Where and with which model to generate."""
+
+    url: str
+    model: str
+
+
+def get_generation_settings() -> GenerationSettings:
+    """Return the generation server settings.
+
+    Read at call time, not import time, so that a caller's load_dotenv()
+    always takes effect.
+
+    Raises:
+        RuntimeError: If a variable is not set.
+    """
+    required = (OLLAMA_URL_VAR, GENERATION_MODEL_VAR)
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise RuntimeError(
+            f"Generation not configured. Set these: {', '.join(missing)}. "
+            "Copy .env.example to .env and fill it in."
+        )
+    return GenerationSettings(
+        url=os.environ[OLLAMA_URL_VAR].rstrip("/"),
+        model=os.environ[GENERATION_MODEL_VAR],
+    )

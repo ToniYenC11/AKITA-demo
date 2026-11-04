@@ -24,8 +24,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
+
+from akita.manifest import check_index_compatible
 
 logger = logging.getLogger(__name__)
 
@@ -63,15 +66,20 @@ class Candidate:
 
 
 def prepare_connection(conn: psycopg.Connection) -> None:
-    """Register the pgvector type adapters on a connection.
+    """Make a connection ready for search.
 
-    Must be called once per connection before any dense search, or vectors
-    are sent as strings and the query fails.
+    Registers the pgvector type adapters, and checks that the stored vectors
+    came from the current embedding model. Must be called once per connection
+    before any search.
 
     Args:
         conn: Open connection to the index database.
+
+    Raises:
+        IndexMismatchError: If the index needs a reindex.
     """
     register_vector(conn)
+    check_index_compatible(conn)
 
 
 def search_dense(
@@ -90,19 +98,23 @@ def search_dense(
 
     Returns:
         Candidates ordered by similarity, best first. Score is cosine
-        similarity in [0, 1] — distance subtracted from one, so that higher
+        similarity in [-1, 1], distance subtracted from one, so that higher
         is better and the two retrievers agree on direction.
     """
-    with conn.cursor() as cur:
-        # LOCAL scopes the setting to the surrounding transaction rather than
-        # leaking it to every later query on this connection.
-        cur.execute("SET LOCAL hnsw.ef_search = %s", (ef_search,))
+    # A plain list is sent as float8[], which has no <=> operator.
+    vector = np.asarray(query_vector, dtype=np.float32)
+
+    # SET cannot take a bind parameter, so set_config() is used. is_local
+    # scopes it to this transaction, which must hold the SELECT too: on an
+    # autocommit connection each statement is otherwise its own transaction.
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("SELECT set_config('hnsw.ef_search', %s, true)", (str(ef_search),))
         cur.execute(
             "SELECT chunk_id, text, 1 - (embedding <=> %s) AS similarity "
             "FROM chunks "
             "ORDER BY embedding <=> %s "
             "LIMIT %s",
-            (query_vector, query_vector, limit),
+            (vector, vector, limit),
         )
         rows = cur.fetchall()
 

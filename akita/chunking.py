@@ -3,17 +3,16 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Iterator
 
-from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
-from docling_core.types.doc.document import DoclingDocument
 from docling_core.transforms.chunker.base import BaseChunk
 from docling_core.transforms.chunker.doc_chunk import DocChunk, DocMeta
+from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
 from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+from docling_core.types.doc.document import DoclingDocument
 from transformers import AutoTokenizer
 
-from akita.ingest import ID_HASH_LEN
 from akita.embedding import EMBEDDING_MODEL_ID, MAX_CHUNK_TOKENS
 
 logger = logging.getLogger(__name__)
@@ -27,6 +26,9 @@ DROP_SECTIONS = frozenset(
     {"references", "bibliography", "acknowledgements", "acknowledgments"}
 )
 MIN_CHUNK_CHARS = 120
+
+# Section IDs only need to be unique within one document.
+SECTION_HASH_LEN = 12
 
 EMAIL = re.compile(r"\S+@\S+\.\w+")
 WHITESPACE = re.compile(r"[ \t]+")
@@ -42,6 +44,7 @@ class Chunk:
         doc_id: Content hash of the source PDF.
         parent_id: ID of the enclosing section, shared by all sibling chunks.
             Enables small-to-big retrieval: search the chunk, feed the section.
+            A chunk with no heading is its own parent.
         text: Cleaned chunk text. Shown in citations, never embedded.
         embed_text: Heading-prefixed text. The only field sent to the embedder.
         heading_path: Ordered section headings from document root to this chunk.
@@ -59,7 +62,27 @@ class Chunk:
 
 def _short_hash(value: str) -> str:
     """Return a truncated SHA-256 digest of a UTF-8 string."""
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:ID_HASH_LEN]
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:SECTION_HASH_LEN]
+
+
+def parent_id_for(doc_id: str, chunk_id: str, heading_path: tuple[str, ...]) -> str:
+    """Section ID shared by sibling chunks.
+
+    A chunk with no heading has no section to share, so it is its own parent.
+    Otherwise every headingless chunk in a document, such as the front matter,
+    would expand into one unrelated block.
+
+    Args:
+        doc_id: Content hash of the source PDF.
+        chunk_id: ID of this chunk.
+        heading_path: Section headings from document root to this chunk.
+
+    Returns:
+        The parent ID.
+    """
+    if not heading_path:
+        return chunk_id
+    return f"{doc_id}:sec:{_short_hash(' > '.join(heading_path))}"
 
 
 def _clean(text: str) -> str:
@@ -144,10 +167,11 @@ def build_chunks(doc: DoclingDocument, doc_id: str) -> Iterator[Chunk]:
         pages = [prov.page_no for item in meta.doc_items for prov in item.prov]
 
         kept += 1
+        chunk_id = f"{doc_id}:{index:05d}"
         yield Chunk(
-            chunk_id=f"{doc_id}:{index:05d}",
+            chunk_id=chunk_id,
             doc_id=doc_id,
-            parent_id=f"{doc_id}:sec:{_short_hash(' > '.join(heading_path))}",
+            parent_id=parent_id_for(doc_id, chunk_id, heading_path),
             text=text,
             embed_text=_clean(chunker.contextualize(chunk=raw_chunk)),
             heading_path=heading_path,
