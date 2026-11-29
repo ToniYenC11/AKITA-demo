@@ -68,6 +68,8 @@ Backend root: `demo/backend/` (one coding-backend agent).
 
 Frontend root: `demo/frontend/` (one coding-frontend agent). Plain HTML, CSS, and JavaScript. No build step, no framework.
 
+Update 2026-11-29: the RAIJIN React app replaced this frontend. See `docs/demo/raijin-frontend.md`. The table below is historical.
+
 | Path | Purpose |
 |---|---|
 | `demo/frontend/index.html` | One page with three panels: Upload, Library, Ask. |

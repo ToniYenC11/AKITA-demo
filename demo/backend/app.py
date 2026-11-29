@@ -125,5 +125,5 @@ def ask_stream(body: Ask):
 
 
 # Mounted last so /api routes win; skipped if the folder is missing.
-if (ROOT / "frontend").is_dir():
-    app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True))
+if (ROOT / "frontend" / "dist").is_dir():
+    app.mount("/", StaticFiles(directory=ROOT / "frontend" / "dist", html=True))
