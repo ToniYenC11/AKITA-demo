@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 
 from .ingest import IngestError, pdf_id
+from .device import STORE
 from .store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,7 +31,7 @@ def main():
     except Exception as e:
         print(f"WARNING: arXiv titles failed ({type(e).__name__}); using filenames.")
         titles = {}
-    store, skipped = Store(ROOT / "store"), []
+    store, skipped = Store(STORE), []
     for p in paths:
         try:
             if store.has(pdf_id(p.read_bytes())):

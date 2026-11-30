@@ -9,12 +9,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import answer
+from .device import PROFILE, STORE
 from .ingest import MAX_BYTES, IngestError
 from .store import Store, embed_query
 
 OLLAMA = answer.OLLAMA
 ROOT = Path(__file__).resolve().parent.parent
-store = Store(ROOT / "store")
+store = Store(STORE)
+# Ollama must hold the LLM, and on GPU the embedder too.
+NEEDED = {answer.MODEL} | ({PROFILE["embedder"]} if PROFILE["name"] == "gpu" else set())
 app = FastAPI()
 
 STATUS = {"NOT_PDF": 400, "DUPLICATE": 409, "NO_TEXT": 422, "LLM_UNAVAILABLE": 503, "LLM_TIMEOUT": 504}
@@ -28,11 +31,11 @@ def fail(status, code, message):
 def health():
     try:
         tags = httpx.get(f"{OLLAMA}/api/tags", timeout=2).json()
-        ready = any(m.get("name") == answer.MODEL for m in tags.get("models", []))
+        ready = NEEDED <= {m.get("name") for m in tags.get("models", [])}
     except Exception:
         ready = False
     return {"status": "ok", "documents": len(store.docs), "chunks": len(store.chunks),
-            "llm": answer.MODEL, "llm_ready": ready}
+            "llm": answer.MODEL, "llm_ready": ready, "device": PROFILE["name"], "embedder": PROFILE["embedder"]}
 
 
 @app.get("/api/documents")
@@ -94,7 +97,11 @@ def prepare(body):
         raise fail(400, "QUESTION_TOO_LONG", "The question is longer than 1,000 characters.")
     if not store.chunks:
         raise fail(409, "EMPTY_LIBRARY", "The library is empty. Upload a PDF first.")
-    return question, store.search(embed_query(question), body.k)
+    try:
+        qvec = embed_query(question)
+    except IngestError as e:
+        raise fail(STATUS[e.code], e.code, e.message) from None
+    return question, store.search(qvec, body.k)
 
 
 @app.post("/api/ask")

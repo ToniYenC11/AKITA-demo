@@ -91,8 +91,8 @@ def test_store_search_roundtrip(tmp_path):
     s = Store(tmp_path)
     doc = {"id": "a", "title": "T", "filename": "a.pdf", "pages": 1, "chunks": 2}
     chunks = [{"text": "one", "section": None, "page": 1}, {"text": "two", "section": "X", "page": 1}]
-    s.add(doc, chunks, np.array([[1, 0], [0, 1]], dtype="float32"))
-    hits = Store(tmp_path).search(np.array([0, 1], dtype="float32"), 1)
+    s.add(doc, chunks, np.eye(2, 384, dtype="float32"))
+    hits = Store(tmp_path).search(np.eye(1, 384, 1, dtype="float32")[0], 1)
     assert hits[0]["text"] == "two" and hits[0]["title"] == "T"
     assert Store(tmp_path).has("a")
 
@@ -128,7 +128,64 @@ def test_ask_errors(client):
 def test_health_survives_ollama_down(client, monkeypatch):
     monkeypatch.setattr(app_mod, "OLLAMA", "http://127.0.0.1:1")
     r = client.get("/api/health")
-    assert r.json() == {"status": "ok", "documents": 0, "chunks": 0, "llm": "llama3.2:3b", "llm_ready": False}
+    assert r.json() == {"status": "ok", "documents": 0, "chunks": 0, "llm": "llama3.2:3b", "llm_ready": False,
+                        "device": "cpu", "embedder": "BAAI/bge-small-en-v1.5"}
+
+
+# ---- device profile ----
+def test_pick_env_wins_over_detection():
+    from demo.backend.device import CPU, GPU, pick
+
+    assert pick({"AKITA_DEVICE": "cpu"}, gpu=lambda: True) is CPU
+    assert pick({"AKITA_DEVICE": " GPU "}, gpu=lambda: False) is GPU
+    assert pick({}, gpu=lambda: True) is GPU
+    assert pick({}, gpu=lambda: False) is CPU
+    with pytest.raises(ValueError):
+        pick({"AKITA_DEVICE": "cuda"})
+
+
+def test_store_rejects_vectors_of_other_dim(tmp_path):
+    np.save(tmp_path / "vectors.npy", np.zeros((2, 1024), dtype="float32"))
+    with pytest.raises(RuntimeError, match="Seed this store again"):
+        Store(tmp_path)
+
+
+def gpu_embed(monkeypatch, handler):
+    from demo.backend import store as store_mod
+    from demo.backend.device import GPU
+
+    monkeypatch.setattr(store_mod, "PROFILE", GPU)
+    monkeypatch.setattr(store_mod.httpx, "post", handler)
+    return store_mod
+
+
+def test_gpu_query_has_instruction_and_passages_do_not(monkeypatch):
+    sent = []
+
+    def post(url, json, timeout):
+        sent.append(json)
+        return httpx.Response(200, json={"embeddings": [[3.0, 4.0]] * len(json["input"])})
+
+    store_mod = gpu_embed(monkeypatch, post)
+    assert np.allclose(store_mod.embed_query("why?"), [0.6, 0.8])
+    assert store_mod.embed_passages(["a", "b"]).shape == (2, 2)
+    assert sent[0]["model"] == "qwen3-embedding:0.6b"
+    assert sent[0]["input"][0].startswith("Instruct: ") and sent[0]["input"][0].endswith("\nQuery:why?")
+    assert sent[1]["input"] == ["a", "b"]
+
+
+def test_gpu_embedder_down_is_503(seeded, monkeypatch):
+    from demo.backend import store as store_mod
+
+    def post(*a, **kw):
+        raise httpx.ConnectError("x")
+
+    gpu_embed(monkeypatch, post)
+    monkeypatch.setattr(app_mod, "embed_query", store_mod.embed_query)
+    r = seeded.post("/api/ask", json={"question": "hi"})
+    assert (r.status_code, code(r)) == (503, "LLM_UNAVAILABLE")
+    gpu_embed(monkeypatch, lambda *a, **kw: httpx.Response(404))
+    assert seeded.post("/api/ask", json={"question": "hi"}).status_code == 503
 
 
 def test_ingest_error_has_code():

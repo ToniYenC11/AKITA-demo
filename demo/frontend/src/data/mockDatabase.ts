@@ -99,7 +99,7 @@ export const INITIAL_SYSTEM_LOGS: SystemLog[] = [
     level: 'HPC_EVENT',
     source: 'R.A.I.J.I.N. Core Engine',
     message: 'R.A.I.J.I.N. Engine initialized. AKITA library and vector index online.',
-    details: 'Embeddings: BAAI/bge-small-en-v1.5 (local) | Answers: llama3.2:3b on Ollama'
+    details: 'Embeddings and answers run on the local AKITA backend.'
   },
   {
     id: 'log-2',

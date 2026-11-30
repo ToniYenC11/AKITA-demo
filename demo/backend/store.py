@@ -4,8 +4,10 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import numpy as np
 
+from .device import PROFILE
 from .ingest import (
     IngestError,
     chunk_pages,
@@ -18,6 +20,8 @@ from .ingest import (
 
 _model = None
 BATCH = 16
+OLLAMA = "http://127.0.0.1:11434"
+QUERY_TASK = "Given a question, retrieve passages from research papers that answer it"
 
 
 def _embedder():
@@ -25,8 +29,20 @@ def _embedder():
     if _model is None:
         from fastembed import TextEmbedding
 
-        _model = TextEmbedding("BAAI/bge-small-en-v1.5")
+        _model = TextEmbedding(PROFILE["embedder"])
     return _model
+
+
+def _ollama_embed(texts):
+    """Embed texts with the Ollama embedder model."""
+    model = PROFILE["embedder"]
+    try:
+        r = httpx.post(f"{OLLAMA}/api/embed", json={"model": model, "input": texts}, timeout=120)
+    except httpx.HTTPError:
+        raise IngestError("LLM_UNAVAILABLE", f"Ollama does not answer. Run: ollama pull {model}") from None
+    if r.status_code != 200:
+        raise IngestError("LLM_UNAVAILABLE", f"Ollama cannot use the embedder. Run: ollama pull {model}")
+    return r.json()["embeddings"]
 
 
 def _unit(v):
@@ -35,10 +51,14 @@ def _unit(v):
 
 
 def embed_passages(texts):
+    if PROFILE["name"] == "gpu":
+        return _unit(_ollama_embed(texts))
     return _unit(np.array(list(_embedder().passage_embed(texts))))
 
 
 def embed_query(q):
+    if PROFILE["name"] == "gpu":  # Qwen3-Embedding wants an instruction on queries only
+        return _unit(_ollama_embed([f"Instruct: {QUERY_TASK}\nQuery:{q}"])[0])
     return _unit(next(iter(_embedder().query_embed([q]))))
 
 
@@ -57,7 +77,11 @@ class Store:
         self.docs = self._load("documents.json", [])
         self.chunks = self._load("chunks.json", [])
         vp = self.root / "vectors.npy"
-        self.vectors = np.load(vp) if vp.exists() else np.zeros((0, 384), dtype="float32")
+        dim = PROFILE["dim"]
+        self.vectors = np.load(vp) if vp.exists() else np.zeros((0, dim), dtype="float32")
+        if len(self.vectors) and self.vectors.shape[1] != dim:
+            raise RuntimeError(f"{vp} holds {self.vectors.shape[1]}-dim vectors, but {PROFILE['embedder']} "
+                               f"makes {dim}. Seed this store again.")
 
     def _load(self, name, default):
         p = self.root / name

@@ -4,10 +4,11 @@ from itertools import chain
 
 import httpx
 
+from .device import PROFILE
 from .ingest import scrub_authors
 
 OLLAMA = "http://127.0.0.1:11434"
-MODEL = "llama3.2:3b"
+MODEL = PROFILE["llm"]
 SYSTEM = """You answer questions about research papers using ONLY the numbered context passages.
 Rules:
 1. Use only facts from the context. Do not use outside knowledge.
@@ -16,8 +17,8 @@ Rules:
 4. If the context does not answer the question, reply exactly: "The library does not contain an answer to this question."
 """
 
-NUM_PREDICT = 180  # caps answer length; writing is slow on CPU
-NUM_THREAD = 12  # one thread per CPU thread; measured faster than default
+NUM_PREDICT = PROFILE["num_predict"]  # caps answer length; writing is slow on CPU
+NUM_THREAD = PROFILE["num_thread"]  # CPU: one per thread, measured faster; GPU: Ollama default
 TAIL = 60  # chars held back so author patterns split across tokens get scrubbed
 MARKER = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
@@ -44,7 +45,9 @@ def mark_cited(answer, sources):
 
 
 def chat_stream(messages):
-    options = {"temperature": 0.1, "num_ctx": 4096, "num_predict": NUM_PREDICT, "num_thread": NUM_THREAD}
+    options = {"temperature": 0.1, "num_ctx": 4096, "num_predict": NUM_PREDICT}
+    if NUM_THREAD:
+        options["num_thread"] = NUM_THREAD
     body = {"model": MODEL, "messages": messages, "stream": True, "options": options}
     try:
         with httpx.stream("POST", f"{OLLAMA}/api/chat", json=body, timeout=180) as r:

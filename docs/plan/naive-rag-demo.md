@@ -6,6 +6,12 @@ It does not follow or change any other document in `docs/plan/` or `docs/specs/`
 
 ## 0. Fixed decisions and the facts they rest on
 
+Update 2026-11-30: the LLM and embedder below are the `cpu` profile.
+A machine with an NVIDIA GPU uses the `gpu` profile: `qwen3:4b-instruct-2507-q4_K_M` and `qwen3-embedding:0.6b` (1,024 dims), both on Ollama.
+`AKITA_DEVICE=cpu|gpu` overrides the detection.
+Each profile has its own store under `demo/store/<profile>/`.
+See `demo/backend/device.py`.
+
 - Pipeline: naive RAG only. No keyword search, no rank fusion, no reranker, no graph, no query rewriting.
 - LLM: `llama3.2:3b` on the local Ollama server (`http://127.0.0.1:11434`). Checked 2026-10-04: Ollama runs, but the model is not pulled yet.
 - Embedder: `BAAI/bge-small-en-v1.5` through fastembed, CPU, 384 dimensions. Use `passage_embed` for chunks and `query_embed` for questions (fastembed docs, checked through Context7 on 2026-10-04).
