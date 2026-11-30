@@ -30,6 +30,7 @@ models:
 	$(MODELS) | xargs -n1 ollama pull
 
 seed:
+	mkdir -p data/pdf  # git ignores data/, so a fresh clone may not have it
 	uv run python -m demo.backend.seed
 
 build:

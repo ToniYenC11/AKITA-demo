@@ -87,6 +87,19 @@ ollama pull qwen3-embedding:0.6b
 
 ### 5. Load the papers into the library
 
+Make sure that the papers folder exists, then put the PDFs to load in it:
+
+```bash
+mkdir -p data/pdf
+```
+
+Git ignores `data/`, so the studies that you put there stay on this machine and never go to the repository.
+Do not commit proprietary studies.
+The repository still holds the 49 arXiv PDFs that it tracked before `data/` was ignored.
+Uploaded PDFs are kept in `demo/store/<profile>/pdfs/`, which git also ignores.
+
+Then load them:
+
 ```bash
 uv run python -m demo.backend.seed
 ```
@@ -101,6 +114,7 @@ Each profile has its own library, because the two embedders make vectors that do
 Load the library once for each profile that you use.
 If the command stops before the end, run it again.
 It skips the papers that it already loaded.
+A file with the same bytes as a paper in the library counts as "already in the library".
 
 ### 6. Build the frontend
 
@@ -114,7 +128,6 @@ Build again after each change to the frontend.
 ### 7. Start the server
 
 ```bash
-A file with the same bytes as a paper in the library counts as "already in the library".
 uv run uvicorn demo.backend.app:app --port 5002
 ```
 
@@ -155,7 +168,7 @@ The `Makefile` runs the steps above for the active profile.
 Start Ollama first (step 2).
 
 ```bash
-make setup     # steps 1, 4, 5, and 6
+make setup     # steps 1, 4, 5, and 6 (make seed creates data/pdf/ if it is missing)
 make run       # step 7
 make health    # step 8
 make help      # all targets
