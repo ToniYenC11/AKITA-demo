@@ -1,75 +1,268 @@
 # AKITA
-AI Framework Leveraging High Performance Computing (HPC) Cluster for Academic Recommendation System
-=======
-# AKITA v2
+
+AI Framework Leveraging High Performance Computing (HPC) Cluster for Academic Recommendation System.
 
 Author: Toni Yenisei Czar S. Castañares
 
-# Frameworks
+AKITA answers questions about a library of research papers.
+You ask a question in a chat window.
+The system finds the closest passages in the papers, and a local language model writes an answer from them.
+Each answer cites the passages it uses as `[1]`, `[2]`, and so on.
 
-- **Pydantic** - Strict data modelling and types
-- **LangChain** - Agent Orchestration
-- **LlamaIndex** - Data framework that connects custom data sources to large language models. It simplifies the process of indexing and querying data,
-- **PGvector** - PostgreSQL extension allowing the storage and query of vector embeddings inside a relational database.
+The working app is the demo in `demo/`.
+It has a FastAPI backend, an in-memory vector store, a local Ollama model, and the RAIJIN React frontend.
+The planned AKITA v2 (hybrid search on PostgreSQL and pgvector) lives in `src/akita/` and is not complete.
 
-# How To Use
+## What you need
 
-## Setting Up
+- Python 3.12 or later.
+- [uv](https://docs.astral.sh/uv/), the Python package and project manager.
+- [Ollama](https://ollama.com/), which runs the language model on your machine.
+- [Bun](https://bun.sh/), which builds the frontend.
+- An internet connection for the first setup, to download packages, models, and paper titles.
 
-1. Install PGvector from [this link](https://github.com/pgvector/pgvector).
-2. Install the **[uv](https://docs.astral.sh/uv/)** package and project manager.
-3. Clone this repository and go to root
-4. Run the following from the terminal:
+A GPU is optional.
+On a machine with an NVIDIA GPU, the demo uses larger Qwen3 models.
+On a machine without one, it uses smaller CPU models.
+
+## Run the demo step by step
+
+Run all commands from the root of the repository.
+
+### 1. Install the dependencies
 
 ```bash
-uv sync  # Syncs the packages to the environment
-./scripts/setup.sh # Starts the setup script to install the database
+uv sync
+bun install --cwd demo/frontend
 ```
 
-## Data Collection
+### 2. Start Ollama
 
-For simplicity, the data is collected from *[arXiv](https://arxiv.org/)*. Their free API allows users to query one paper every three seconds. Hence, the `api_main.py` script includes a built-in rate limiting and backoff logic.
-
-Open a terminal window and type the following command:
 ```bash
-uv run uvicorn api_main:app --reload  #Using default port: 8080
-uv run uvicorn api_main:app --port <port_number> --reload  # If yoou want to set your own port number
+ollama serve
 ```
 
-Then, open a second terminal window and type the following command in the root of the project:
+Keep this terminal open.
+If Ollama already runs as a system service, skip this step.
+
+### 3. Find your device profile
+
+The demo picks one of two profiles when it starts.
+If `nvidia-smi` lists a GPU, it uses `gpu`.
+If not, it uses `cpu`.
+Run this command to see which profile your machine gets:
+
+```bash
+uv run python -c "from demo.backend.device import PROFILE; print(PROFILE['name'])"
+```
+
+| Profile | Language model | Embedder | Library folder |
+|---|---|---|---|
+| `cpu` | `llama3.2:3b` | `BAAI/bge-small-en-v1.5` (fastembed, 384 dimensions) | `demo/store/cpu/` |
+| `gpu` | `qwen3:4b-instruct-2507-q4_K_M` | `qwen3-embedding:0.6b` (Ollama, 1,024 dimensions) | `demo/store/gpu/` |
+
+The `gpu` profile needs about 6 GB of VRAM.
+To choose the profile yourself, set `AKITA_DEVICE` before each command in steps 5 and 7:
+
+```bash
+export AKITA_DEVICE=cpu   # or gpu
+```
+
+### 4. Download the models
+
+For the `cpu` profile:
+
+```bash
+ollama pull llama3.2:3b
+```
+
+The CPU embedder downloads by itself the first time the demo uses it.
+
+For the `gpu` profile:
+
+```bash
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+ollama pull qwen3-embedding:0.6b
+```
+
+### 5. Load the papers into the library
+
+```bash
+uv run python -m demo.backend.seed
+```
+
+This command reads every PDF in `data/pdf/`.
+It gets the paper titles from the arXiv API in one request.
+If that request fails, it uses the file names as titles and prints a warning.
+At the end, it prints the number of documents and passages.
+
+Each profile has its own library, because the two embedders make vectors that do not match.
+Load the library once for each profile that you use.
+If the command stops before the end, run it again.
+It skips the papers that it already loaded.
+
+### 6. Build the frontend
+
+```bash
+bun run --cwd demo/frontend build
+```
+
+This command writes the app to `demo/frontend/dist/`.
+Build again after each change to the frontend.
+
+### 7. Start the server
+
+```bash
+uv run uvicorn demo.backend.app:app --port 5002
+```
+
+Use one worker only, because the library lives in the memory of the server process.
+Do not run the seed from step 5 while the server runs.
+Restart the server after a seed, so that it loads the new library.
+
+### 8. Check the server
+
+```bash
+curl -s http://127.0.0.1:5002/api/health
+```
+
+The reply must show `"llm_ready": true` and a `chunks` value above zero.
+The `device` field shows the active profile.
+If `llm_ready` is `false`, Ollama is not running or a model from step 4 is missing.
+
+### 9. Ask a question
+
+1. Open http://127.0.0.1:5002/ in a browser.
+2. Log in as a student with ID `1234` and password `PARKER`.
+   The admin login is `admin_group2` with code `7654`.
+3. Click Chat in the side navbar.
+4. Type a question about the papers and press Enter.
+   Shift+Enter adds a new line.
+
+The answer appears word by word.
+When the answer is complete, the cited sources show under it.
+Click a `[n]` marker to show its source.
+
+The login, profile, bookmarks, and printer screens use mock data in the browser.
+The mock data resets when you reload the page.
+The library, the admin upload, and Chat use the real backend.
+
+## Run the same steps with make
+
+The `Makefile` runs the steps above for the active profile.
+Start Ollama first (step 2).
+
+```bash
+make setup     # steps 1, 4, 5, and 6
+make run       # step 7
+make health    # step 8
+make help      # all targets
+```
+
+To use another port, add `PORT=<port>` to `make run`, `make dev`, and `make health`.
+To force a profile, add `AKITA_DEVICE=cpu` or `AKITA_DEVICE=gpu` before `make`.
+
+## Work on the frontend
+
+Start the backend as in step 7.
+Then start the Vite dev server in a second terminal:
+
+```bash
+bun run --cwd demo/frontend dev
+```
+
+Open http://127.0.0.1:5173/.
+The dev server sends `/api` requests to port 5002 and reloads the page when you change the code.
+
+## Run the tests
+
+```bash
+uv run --with pytest pytest demo/backend -q      # backend; Ollama not needed
+bun run --cwd demo/frontend test                 # frontend
+bun run --cwd demo/frontend lint                 # frontend type check
+```
+
+The backend tests always use the `cpu` profile.
+
+## Problems and fixes
+
+| What you see | What to do |
+|---|---|
+| Chat says the language model is offline. | Start Ollama (step 2) and pull the models (step 4). Then click Retry. |
+| The first answer after a start is very slow. | Ollama loads the model into memory on the first question. Later answers are faster. |
+| The server stops with `Seed this store again`. | The library folder holds vectors from the other embedder. Run step 5 with the correct profile. |
+| The page at port 5002 is empty or shows "Not Found". | Build the frontend (step 6) and restart the server. |
+| Chat says the library is empty. | Run step 5, then restart the server. |
+
+## Collect more papers from arXiv
+
+`api_main.py` is a small API that downloads papers from [arXiv](https://arxiv.org/).
+The free arXiv API allows one request every three seconds, so the script has rate limits and backoff.
+
+Start the API in one terminal:
+
+```bash
+uv run uvicorn api_main:app --port 3021 --reload
+```
+
+Then run the search script from the repository root in a second terminal:
+
 ```bash
 . run_search.sh
-
 ```
-By default, it runs the API at port `8080`, which then asks you for two parameters:
-- `search query`  - What specific search term you are requesting of arxiv. It does not support its advanced search query where you can pass regex to filter.
-- `max_results` - Defaults to 10 but can be increased. Higher results will result in slower time to retrive.
 
-The script allows you to invoke it in two additional ways:
+The script asks for two values:
+
+- `search query`: the search term for arXiv. The script does not support the arXiv advanced query syntax.
+- `max_results`: the number of papers. The default is 10. More results take longer.
+
+You can also start the script in these ways:
+
 ```bash
-./run_search.sh "diffusion models" # skips the query prompt, still asks max_results
-API_BASE=http://127.0.0.1:<port_number> ./run_search.sh   # if your server isn't on the default port (you ran the second command from terminal 1)
+./run_search.sh "diffusion models"                     # skips the query prompt, still asks max_results
+API_PORT=<port_number> ./run_search.sh                 # if your API runs on another port
 ```
 
-> **🚨 Warning:** Running this script more than once without waiting to finish the execution of the earlier script will result in multiple request to the API server. This will break the "1 paper every 3 seconds" rule. Do not run the script unless the first invoke is finished.
+> Warning: Do not start the script again before the first run finishes.
+> Two runs at the same time send more than one request every three seconds and break the arXiv rule.
 
-## Ingestion
+After a download, run step 5 again to add the new PDFs to the library.
 
-# Learning Notes
+## AKITA v2 (planned)
 
-## Document Extraction: **Docling**
-See docs [here](https://docling-project.github.io/docling/concepts).
+AKITA v2 replaces the demo store with hybrid dense and keyword search.
+It uses these frameworks:
 
-### Architecture
-- For each document, a *document converter* knows which format-specific backend to employ for parsing the document, and which pipeline to use for orchestration. 
-- Different backends (PyPDF, PymuPDF, OCRs, etc.) can be used with different pipeline options.
-- The output *Docling document* can be further outputted as file (md, JSON, dict, etc.) or **serialized** or **chunked**.
+- Pydantic for strict data models and types.
+- LangChain to orchestrate the pipeline.
+- LlamaIndex to connect custom data sources to language models.
+- pgvector, a PostgreSQL extension that stores and searches vector embeddings.
 
-### Docling Document
-- This is a *Pydantic* datatype implemented in source as `docling_core.types.doc`, which can express several features:
-    1. Text, Table, Pictures
-    2. Document Hierarchy with Sections and Groups
-    3. Disambiguation between main body and header, footers
-    4. Layout information for all items (if available)
-    5. Metadata
+To set up its database:
 
+1. Install pgvector from [its repository](https://github.com/pgvector/pgvector).
+2. Run `uv sync`.
+3. Run `./scripts/setup.sh` to install the database.
+
+The plans and specs are in `docs/plan/` and `docs/specs/`.
+
+## Learning notes
+
+### Document extraction with Docling
+
+See the [Docling concepts](https://docling-project.github.io/docling/concepts).
+
+For each document, a document converter picks the backend that parses the format and the pipeline that runs the steps.
+Docling can use different backends (PyPDF, PyMuPDF, OCR engines, and others) with different pipeline options.
+The output Docling document can be saved as a file (Markdown, JSON, dict, and others), serialized, or chunked.
+
+### The Docling document
+
+The Docling document is a Pydantic type in `docling_core.types.doc`.
+It can hold:
+
+1. Text, tables, and pictures.
+2. The document hierarchy, with sections and groups.
+3. The difference between the main body and the headers and footers.
+4. Layout information for all items, when the source has it.
+5. Metadata.
