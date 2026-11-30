@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-const NETWORK_MESSAGE = 'Cannot reach the AKITA server. Is it running on port 5002?';
+const API_PORT = process.env.AKITA_PORT || '5002'; // backend port; `make dev` sets it
+const NETWORK_MESSAGE = `Cannot reach the AKITA server. Is it running on port ${API_PORT}?`;
 
 export default defineConfig(() => {
   return {
@@ -17,7 +18,7 @@ export default defineConfig(() => {
       // http-proxy pipes the body, so NDJSON streams
       proxy: {
         '/api': {
-          target: 'http://127.0.0.1:5002',
+          target: `http://127.0.0.1:${API_PORT}`,
           changeOrigin: true,
           // Backend down: 502 with an AKITA error body
           configure: (proxy) => {
