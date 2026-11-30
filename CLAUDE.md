@@ -47,8 +47,9 @@ uv run uvicorn api_main:app --port 3021 --reload      # arXiv downloader API
 The `Makefile` wraps these (`make help`; `PORT=` and `AKITA_DEVICE=` apply).
 `make dev` passes `PORT` to the Vite proxy as `AKITA_PORT`.
 
-Run the demo with one uvicorn worker and no `--reload` during a seed.
 The library lives in process memory.
+Writes take a file lock (`demo/store/<profile>/.lock`) and reload first if another process wrote, so a seed and the server can run at the same time.
+Read endpoints call `store.refresh()`, so the server shows papers that a seed added without a restart.
 
 ## Device profiles
 
@@ -87,7 +88,8 @@ Tests pin `AKITA_DEVICE=cpu` in `demo/backend/conftest.py`.
   The streaming endpoints return NDJSON events (`progress` / `token` / `done` / `error`).
   Errors use `{"detail": {"code", "message"}}`.
   The app mounts `demo/frontend/dist/` at `/` last (only if it exists), so `/api` routes win.
-- `seed.py`: ingests `data/pdf/` through the same path and gets titles from one arXiv API call.
+- `seed.py`: ingests `data/pdf/` (`.pdf` in any case) through the same path. Only arXiv-ID file names go to the arXiv title request, because one bad ID fails the whole request.
+  It reports added, already present, and skipped files with the reason.
 
 Upload sends raw PDF bytes as the request body (`Content-Type: application/pdf`, `?filename=`), not multipart.
 

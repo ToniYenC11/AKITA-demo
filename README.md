@@ -91,10 +91,11 @@ ollama pull qwen3-embedding:0.6b
 uv run python -m demo.backend.seed
 ```
 
-This command reads every PDF in `data/pdf/`.
-It gets the paper titles from the arXiv API in one request.
-If that request fails, it uses the file names as titles and prints a warning.
-At the end, it prints the number of documents and passages.
+This command reads every PDF in `data/pdf/` (`.pdf` or `.PDF`, but not in subfolders).
+For files named by arXiv ID, such as `2305.07875v3.pdf`, it gets the titles from the arXiv API in one request.
+For other files, and when that request fails, it reads the title from the PDF.
+It prints each paper that it adds.
+At the end, it prints how many files it added, how many were already in the library, and each file that it skipped, with the reason.
 
 Each profile has its own library, because the two embedders make vectors that do not match.
 Load the library once for each profile that you use.
@@ -113,12 +114,12 @@ Build again after each change to the frontend.
 ### 7. Start the server
 
 ```bash
+A file with the same bytes as a paper in the library counts as "already in the library".
 uv run uvicorn demo.backend.app:app --port 5002
 ```
 
-Use one worker only, because the library lives in the memory of the server process.
-Do not run the seed from step 5 while the server runs.
-Restart the server after a seed, so that it loads the new library.
+The server keeps the library in memory.
+It reloads the library when a seed or another process changes it, so you can run step 5 while the server runs.
 
 ### 8. Check the server
 
@@ -193,7 +194,10 @@ The backend tests always use the `cpu` profile.
 | The first answer after a start is very slow. | Ollama loads the model into memory on the first question. Later answers are faster. |
 | The server stops with `Seed this store again`. | The library folder holds vectors from the other embedder. Run step 5 with the correct profile. |
 | The page at port 5002 is empty or shows "Not Found". | Build the frontend (step 6) and restart the server. |
-| Chat says the library is empty. | Run step 5, then restart the server. |
+| Chat says the library is empty. | Run step 5. |
+| An upload says "The file is not a PDF, or it is damaged." | The file is broken, for example a copy that stopped before the end. Export the PDF again from its source and upload the new file. |
+| An upload says "The file is larger than 100 MB." | Compress the PDF (for example, lower the image quality) and upload it again. |
+| An upload says the PDF is already in the library. | A file with the same bytes is already in the library. The message names its title. |
 
 ## Collect more papers from arXiv
 

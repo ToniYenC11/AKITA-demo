@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from demo.backend import answer as answer_mod
 from demo.backend import app as app_mod
 from demo.backend.answer import build_messages, mark_cited
-from demo.backend.ingest import IngestError, chunk_pages, clean_pages, scrub_authors
+from demo.backend.ingest import MAX_BYTES, IngestError, chunk_pages, clean_pages, scrub_authors
 from demo.backend.store import Store
 
 
@@ -41,6 +41,17 @@ def test_clean_drops_references_and_later_pages():
     pages = ["Abstract a\nbody", "text\nReferences\n[1] Roe, J.", "[2] Doe, J."]
     out = clean_pages(pages)
     assert out == [["Abstract a", "body"], ["text"]]
+
+
+def test_clean_skips_references_entry_in_table_of_contents():
+    toc = "Design Calculation 33\nWiring Diagram 43\nConclusion 87\nREFERENCES\n91\nAPPENDIXES 95"
+    out = clean_pages(["Abstract a", toc, "body\nREFERENCE\nRoe, J. (2011).", "Appendix"])
+    assert out == [["Abstract a"], toc.splitlines(), ["body"]]
+
+
+def test_clean_singular_reference_only_in_capitals():
+    assert clean_pages(["Abstract a\nReference\nDHT22\nbody"]) == [["Abstract a", "Reference", "DHT22", "body"]]
+    assert clean_pages(["Abstract a\nREFERENCE\nRoe"]) == [["Abstract a"]]
 
 
 def test_clean_references_with_number_prefix():
@@ -98,6 +109,26 @@ def test_store_search_roundtrip(tmp_path):
     assert Store(tmp_path).has("a")
 
 
+def test_two_processes_on_one_library_keep_both_documents(tmp_path):
+    server, seed = Store(tmp_path), Store(tmp_path)  # e.g. uvicorn and make seed
+    v = np.zeros((1, 384), dtype="float32")
+    server.add({"id": "up", "title": "U", "filename": "u.pdf"}, [{"text": "u", "section": None, "page": 1}], v)
+    seed.add({"id": "sd", "title": "S", "filename": "s.pdf"}, [{"text": "s", "section": None, "page": 1}], v)
+    seed.retitle({"u.pdf": "U2"})
+    disk = Store(tmp_path)
+    assert [(d["id"], d["title"]) for d in disk.docs] == [("up", "U2"), ("sd", "S")]
+    assert [c["text"] for c in disk.chunks] == ["u", "s"] and disk.vectors.shape == (2, 384)
+    with pytest.raises(IngestError):
+        server.add({"id": "sd", "title": "S", "filename": "s.pdf"}, [], np.zeros((0, 384)))
+
+
+def test_server_lists_documents_another_process_added(client, tmp_path):
+    seed = Store(tmp_path)  # the client fixture's server store uses the same folder
+    seed.add({"id": "sd", "title": "S", "filename": "s.pdf"}, [], np.zeros((0, 384)))
+    assert [d["id"] for d in client.get("/api/documents").json()["documents"]] == ["sd"]
+    assert client.get("/api/health").json()["documents"] == 1
+
+
 def test_search_returns_one_passage_per_document(tmp_path):
     s = Store(tmp_path)
     q = np.eye(1, 384, dtype="float32")[0]
@@ -140,7 +171,7 @@ def test_upload_errors(client):
     assert code(client.post("/api/documents", content=b"%PDF-1")) == "MISSING_FILENAME"
     r = client.post("/api/documents?filename=a.pdf", content=b"hello")
     assert (r.status_code, code(r)) == (400, "NOT_PDF")
-    r = client.post("/api/documents?filename=a.pdf", content=b"%PDF-" + b"0" * 26_214_400)
+    r = client.post("/api/documents?filename=a.pdf", content=b"%PDF-" + b"0" * MAX_BYTES)
     assert (r.status_code, code(r)) == (413, "TOO_LARGE")
     r = client.post("/api/documents?filename=a.pdf", content=b"%PDF-broken")
     assert (r.status_code, code(r)) == (400, "NOT_PDF")
@@ -380,7 +411,7 @@ def test_upload_stream_pre_stream_errors_are_http(client, monkeypatch):
     assert code(client.post("/api/documents/stream", content=b"%PDF-1")) == "MISSING_FILENAME"
     r = upload_stream(client, b"hello")
     assert (r.status_code, code(r)) == (400, "NOT_PDF")
-    r = upload_stream(client, b"%PDF-" + b"0" * 26_214_400)
+    r = upload_stream(client, b"%PDF-" + b"0" * MAX_BYTES)
     assert (r.status_code, code(r)) == (413, "TOO_LARGE")
     fake_pdf(monkeypatch, ["Abstract body"])
     assert upload_stream(client).status_code == 200
@@ -535,3 +566,15 @@ def test_pdf_falls_back_to_seed_file_only_when_bytes_match(client, tmp_path, mon
     r = client.get("/api/documents/other/pdf")
     assert (r.status_code, code(r)) == (404, "PDF_NOT_FOUND")
     assert code(client.get("/api/documents/missing/pdf")) == "PDF_NOT_FOUND"
+
+
+# ---- seed ----
+def test_seed_finds_pdfs_in_any_case_and_sends_only_arxiv_ids(tmp_path):
+    from demo.backend.seed import ARXIV_ID, pdf_files
+
+    for name in ["a.pdf", "B~1.PDF", "notes.txt"]:
+        (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "sub").mkdir()
+    assert [p.name for p in pdf_files(tmp_path)] == ["B~1.PDF", "a.pdf"]
+    assert [s for s in ["2305.07875v3", "1507.07190", "1 - MANUSCRIPT", "2C_DEV~1"] if ARXIV_ID.match(s)] == \
+        ["2305.07875v3", "1507.07190"]

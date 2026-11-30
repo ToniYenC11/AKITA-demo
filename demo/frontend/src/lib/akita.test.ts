@@ -88,17 +88,17 @@ describe('akita calls', () => {
     expect(seenUrl).toBe('/api/documents?filename=a.pdf');
   });
 
-  test('uploadDocument rejects a file over 25 MB without a request', async () => {
+  test('uploadDocument rejects a file over 100 MB without a request', async () => {
     let called = false;
     globalThis.fetch = (async () => {
       called = true;
       return jsonResponse(201, {});
     }) as unknown as typeof fetch;
-    const big = { name: 'big.pdf', size: 26_214_401 } as File;
+    const big = { name: 'big.pdf', size: 104_857_601 } as File;
     const err = await uploadDocument(big).catch((e) => e);
     expect(called).toBe(false);
     expect(err.code).toBe('TOO_LARGE');
-    expect(err.message).toBe('The file is larger than 25 MB.');
+    expect(err.message).toBe('The file is larger than 100 MB.');
   });
 });
 

@@ -29,6 +29,7 @@ def fail(status, code, message):
 
 @app.get("/api/health")
 def health():
+    store.refresh()
     try:
         tags = httpx.get(f"{OLLAMA}/api/tags", timeout=2).json()
         ready = NEEDED <= {m.get("name") for m in tags.get("models", [])}
@@ -40,6 +41,7 @@ def health():
 
 @app.get("/api/documents")
 def documents():
+    store.refresh()
     return {"documents": store.docs[::-1]}
 
 
@@ -59,7 +61,7 @@ async def upload(request: Request, filename: str = "", title: str | None = None)
         raise fail(400, "MISSING_FILENAME", "The filename query parameter is required.")
     data = await request.body()
     if len(data) > MAX_BYTES:
-        raise fail(413, "TOO_LARGE", "The file is larger than 25 MB.")
+        raise fail(413, "TOO_LARGE", "The file is larger than 100 MB.")
     try:
         return await run_in_threadpool(store.add_document, data, filename.strip(), title)
     except IngestError as e:
@@ -72,7 +74,7 @@ async def upload_stream(request: Request, filename: str = "", title: str | None 
         raise fail(400, "MISSING_FILENAME", "The filename query parameter is required.")
     data = await request.body()
     if len(data) > MAX_BYTES:
-        raise fail(413, "TOO_LARGE", "The file is larger than 25 MB.")
+        raise fail(413, "TOO_LARGE", "The file is larger than 100 MB.")
     events = store.ingest_events(data, filename.strip(), title)
     try:
         first = await run_in_threadpool(next, events)  # runs the checks that fail before streaming
@@ -105,6 +107,7 @@ def prepare(body):
         raise fail(400, "EMPTY_QUESTION", "The question is empty.")
     if len(question) > 1000:
         raise fail(400, "QUESTION_TOO_LONG", "The question is longer than 1,000 characters.")
+    store.refresh()
     if not store.chunks:
         raise fail(409, "EMPTY_LIBRARY", "The library is empty. Upload a PDF first.")
     try:

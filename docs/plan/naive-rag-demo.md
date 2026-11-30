@@ -27,12 +27,14 @@ See `demo/backend/device.py`.
 
 Ingest (upload or seed):
 
-1. Receive PDF bytes. Reject the file if it does not start with `%PDF-` or is larger than 25 MB.
+1. Receive PDF bytes. Reject the file if it does not start with `%PDF-` or is larger than 100 MB (changed from 25 MB on 2026-11-30).
 2. Compute `id` = first 12 hex characters of SHA-256 of the bytes. Reject a duplicate `id`.
 3. Get the title (updated 2026-10-05): the `title` request field, else the PDF metadata Title if it passes `bad_title()`, else the largest-font text block on page 1, else the first plausible line in the first 10 lines of page 1, else the filename stem. `bad_title()` rejects arXiv stamps, URLs, file names, journal headers, affiliations, and author lists. Measured on the 49 seed PDFs without arXiv: 42 exact and 48 near matches. Fix old titles with `uv run python -m demo.backend.retitle` (dry run; add `--apply` to write).
 4. Extract the text of each page with `pypdfium2`.
 5. Remove the author block: on page 1, drop all text before the first line that starts with `Abstract` (case-insensitive).
 6. Remove the reference list: drop all text from the first line that is only `References` or `Bibliography` to the end of the document.
+   Updated 2026-11-30: also `REFERENCE` (singular, capitals only, because `Reference` is a common table header).
+   Ignore such a line on a table-of-contents page, where more than half of the lines end in a page number.
 7. Scrub author mentions in the remaining text with `scrub_authors()` (see section 4).
 8. Track the current section heading line by line (see the heading rule below). Store the heading with each chunk.
 9. Split each page into chunks of 1,000 characters with 150 characters of overlap. A chunk never crosses a page boundary.
@@ -98,7 +100,7 @@ Run one uvicorn worker only. The library lives in process memory.
 Error body for every error (FastAPI `HTTPException` with a dict `detail`):
 
 ```json
-{ "detail": { "code": "NOT_PDF", "message": "The file is not a PDF." } }
+{ "detail": { "code": "NOT_PDF", "message": "The file is not a PDF, or it is damaged. Export the PDF again and upload the new file." } }
 ```
 
 Pydantic validation errors keep the FastAPI default (`detail` is a list). The frontend shows `detail.message` when it exists, else the text `Request failed (<status>)`.
@@ -150,7 +152,7 @@ The frontend sends `fetch(url, { method: "POST", headers: {"Content-Type": "appl
 | 400 | `MISSING_FILENAME` | `filename` is absent or empty. |
 | 400 | `NOT_PDF` | The body does not start with `%PDF-`, or `pypdfium2` cannot open it. |
 | 409 | `DUPLICATE` | A document with the same SHA-256 `id` exists. `message` names its title. |
-| 413 | `TOO_LARGE` | The body is larger than 25 MB (26,214,400 bytes). |
+| 413 | `TOO_LARGE` | The body is larger than 100 MB (104,857,600 bytes). |
 | 422 | `NO_TEXT` | Zero chunks after cleaning (for example, a scanned PDF with no text layer). |
 
 The call is synchronous. One paper takes a few seconds on CPU. The frontend shows a busy state until the response arrives.

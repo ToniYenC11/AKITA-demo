@@ -78,7 +78,7 @@ A `fetch` that throws becomes `AkitaError(0, "NETWORK", "Cannot reach the AKITA 
 |---|---|---|---|
 | Backend down when a library screen loads | The list area shows the `NETWORK` message and a "Try again" button. Never an empty list with no message. | `AkitaError` status 0 | nothing |
 | Library is empty (0 documents) | The list shows "The library is empty." Admin view adds "Upload a PDF in the Upload tab." | 200, `[]` | nothing |
-| File larger than 26,214,400 bytes | Reject in the browser before sending, with the `TOO_LARGE` text "The file is larger than 25 MB." | none sent | nothing |
+| File larger than 104,857,600 bytes | Reject in the browser before sending, with the `TOO_LARGE` text "The file is larger than 100 MB." | none sent | nothing |
 | Server rejects the upload (`NOT_PDF`, `DUPLICATE`, `NO_TEXT`, `TOO_LARGE`, `MISSING_FILENAME`) | Show `message` next to the upload button. The form keeps the chosen file. | 400/409/413/422 | nothing |
 | Validation error (422 with list `detail`) | Show `Request failed (422)`. | 422 | nothing |
 | Unknown mock path in `safeFetchJson` | Return `null`. | `null` | `console.error` with the path |

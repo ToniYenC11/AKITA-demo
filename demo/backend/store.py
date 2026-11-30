@@ -1,3 +1,5 @@
+import contextlib
+import fcntl
 import json
 import os
 import threading
@@ -78,6 +80,11 @@ class Store:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
+        self._read()
+
+    def _read(self):
+        """Load the library from disk."""
+        self.stamp = self._stamp()
         self.docs = self._load("documents.json", [])
         self.chunks = self._load("chunks.json", [])
         vp = self.root / "vectors.npy"
@@ -87,6 +94,26 @@ class Store:
             raise RuntimeError(f"{vp} holds {self.vectors.shape[1]}-dim vectors, but {PROFILE['embedder']} "
                                f"makes {dim}. Seed this store again.")
 
+    def _stamp(self):
+        p = self.root / "documents.json"
+        return p.stat().st_mtime_ns if p.exists() else None
+
+    @contextlib.contextmanager
+    def _writing(self):
+        """Lock out other threads and processes; reload if another process wrote."""
+        with self.lock, open(self.root / ".lock", "a") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)  # e.g. seed and server on one library
+            if self._stamp() != self.stamp:
+                self._read()
+            yield
+            self.stamp = self._stamp()
+
+    def refresh(self):
+        """Reload if another process changed the library."""
+        if self._stamp() != self.stamp:
+            with self._writing():
+                pass
+
     def _load(self, name, default):
         p = self.root / name
         return json.loads(p.read_text()) if p.exists() else default
@@ -95,7 +122,7 @@ class Store:
         return any(d["id"] == doc_id for d in self.docs)
 
     def add(self, doc, chunks, vectors, pdf=None):
-        with self.lock:
+        with self._writing():
             if self.has(doc["id"]):
                 raise IngestError("DUPLICATE", "This PDF is already in the library.")
             if pdf is not None:  # saved first, so a listed document always has its PDF
@@ -111,7 +138,7 @@ class Store:
             self.docs, self.chunks, self.vectors = docs, all_chunks, all_vectors
 
     def retitle(self, by_filename):
-        with self.lock:
+        with self._writing():
             for d in self.docs:
                 d["title"] = by_filename.get(d["filename"], d["title"])
             _write(self.root / "documents.json", lambda f: f.write(json.dumps(self.docs).encode()))

@@ -172,7 +172,7 @@ export const ManuscriptUploadSection: React.FC<ManuscriptUploadSectionProps> = (
                 <p className="text-sm font-black uppercase tracking-wider text-slate-100">
                   Click to select or Drag & Drop PDF Research Manuscript
                 </p>
-                <p className="text-xs text-slate-400 mt-1">Supports PDF (.pdf) files up to 25 MB</p>
+                <p className="text-xs text-slate-400 mt-1">Supports PDF (.pdf) files up to 100 MB</p>
               </div>
               <span className="inline-block px-4 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors">
                 Browse Files

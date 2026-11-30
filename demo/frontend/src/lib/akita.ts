@@ -34,7 +34,7 @@ export interface Health {
   llm_ready: boolean;
 }
 
-const MAX_UPLOAD_BYTES = 26_214_400;
+const MAX_UPLOAD_BYTES = 104_857_600; // same as the backend MAX_BYTES
 
 // Status 0 means no HTTP response.
 export class AkitaError extends Error {
@@ -92,7 +92,7 @@ export async function listDocuments(): Promise<LibraryDocument[]> {
 // POST /api/documents with the raw PDF bytes.
 export async function uploadDocument(file: File, title?: string): Promise<LibraryDocument> {
   if (file.size > MAX_UPLOAD_BYTES) {
-    throw new AkitaError(413, 'TOO_LARGE', 'The file is larger than 25 MB.');
+    throw new AkitaError(413, 'TOO_LARGE', 'The file is larger than 100 MB.');
   }
   let url = `/api/documents?filename=${encodeURIComponent(file.name)}`;
   if (title?.trim()) url += `&title=${encodeURIComponent(title.trim())}`;
