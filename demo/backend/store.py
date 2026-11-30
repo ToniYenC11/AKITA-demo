@@ -29,7 +29,9 @@ def _embedder():
     if _model is None:
         from fastembed import TextEmbedding
 
-        _model = TextEmbedding(PROFILE["embedder"])
+        # fastembed defaults to /tmp, which a reboot clears
+        cache = os.environ.get("FASTEMBED_CACHE_PATH") or Path.home() / ".cache" / "fastembed"
+        _model = TextEmbedding(PROFILE["embedder"], cache_dir=str(cache))
     return _model
 
 
