@@ -6,7 +6,6 @@ dist/
 wheels/
 *.egg-info
 .claude/
-CLAUDE.md
 
 # Virtual environments
 .venv
