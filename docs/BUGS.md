@@ -186,11 +186,11 @@ Production must:
 Severity: High. Status: Open.
 
 Where: `Store._writing()` in `demo/backend/store.py`.
-The DATA-1 fix uses `fcntl.flock`.
+The DATA-1 fix uses `filelock.FileLock`, which calls `fcntl.flock` on Linux and `msvcrt.locking` on Windows.
 `flock` works between processes on one Linux machine.
 It can fail between machines on NFS, and HPC home folders are often NFS.
 If a seed on one node and the server on another node write the same library, DATA-1 can come back.
-`fcntl` also does not exist on Windows.
+The first fix called `fcntl` directly, so the demo did not start on Windows; `filelock` fixed this.
 The stamp check uses the `mtime_ns` of `documents.json`, which NFS can report late.
 
 Production must:

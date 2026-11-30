@@ -1,5 +1,4 @@
 import contextlib
-import fcntl
 import json
 import os
 import threading
@@ -8,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import numpy as np
+from filelock import FileLock
 
 from .device import PROFILE
 from .ingest import (
@@ -80,6 +80,7 @@ class Store:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
+        self.file_lock = FileLock(self.root / ".lock", thread_local=False)  # seed + server
         self._read()
 
     def _read(self):
@@ -101,8 +102,7 @@ class Store:
     @contextlib.contextmanager
     def _writing(self):
         """Lock out other threads and processes; reload if another process wrote."""
-        with self.lock, open(self.root / ".lock", "a") as lock_file:
-            fcntl.flock(lock_file, fcntl.LOCK_EX)  # e.g. seed and server on one library
+        with self.lock, self.file_lock:
             if self._stamp() != self.stamp:
                 self._read()
             yield

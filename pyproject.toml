@@ -11,6 +11,7 @@ dependencies = [
     "docling>=2.127.0",
     "fastapi>=0.141.1",
     "fastembed>=0.8.0",
+    "filelock>=3.32.4",
     "httpx>=0.28.1",
     "langchain-docling>=3.0.0",
     "psycopg>=3.3.5",
