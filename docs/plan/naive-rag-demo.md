@@ -42,8 +42,10 @@ Ingest (upload or seed):
 Ask:
 
 12. Receive the question. Embed it with `query_embed`. Normalize it.
-13. Compute `vectors @ q` and take the top `k` chunks (default 5).
-14. Number the chunks `[1]` to `[k]` and put them in the prompt with title, section, and page.
+13. Compute `vectors @ q`. Walk the chunks from the highest score down and group them by document. Stop when a document number `k + 1` (default `k` is 5) appears.
+    Each of the `k` documents keeps its best chunk. The other chunks of these documents fill the rest of a 10-chunk budget (`MAX_PASSAGES`) in score order.
+    Updated 2026-11-30: before, several of the `k` sources could be the same paper.
+14. Number the documents `[1]` to `[k]`. Under each number, put the title once, then each kept chunk with its section and page, best chunk first.
 15. Send the prompt to Ollama `/api/chat` with `stream: true` (updated 2026-10-04; see section 8).
 16. Run `scrub_authors()` on the answer.
 17. Find the `[n]` markers in the answer. Mark those sources `cited: true`.
@@ -177,7 +179,7 @@ Request:
 }
 ```
 
-`sources` holds all `k` retrieved chunks in rank order. `cited` is `true` when `[n]` appears in `answer`.
+`sources` holds one entry for each of up to `k` different documents, in rank order. `section`, `page`, `score`, and `snippet` come from the best chunk of the document. `cited` is `true` when `[n]` appears in `answer`.
 `snippet` is the first 300 characters of the scrubbed chunk. `section` can be `null`.
 The frontend shows cited sources first, as `[n] Title — Section, p. Page`, and hides uncited ones behind a "Show all retrieved" toggle.
 
@@ -214,8 +216,11 @@ User message layout:
 
 ```text
 Context:
-[1] Title: <title> | Section: <section or "unknown"> | Page: <page>
+[1] Title: <title>
+Section: <section or "unknown"> | Page: <page>
 <chunk text>
+Section: <section or "unknown"> | Page: <page>
+<next chunk of the same document>
 
 [2] ...
 

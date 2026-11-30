@@ -31,7 +31,8 @@ class LLMError(Exception):
 
 def build_messages(question, hits):
     blocks = [
-        f"[{n}] Title: {h['title']} | Section: {h['section'] or 'unknown'} | Page: {h['page']}\n{h['text']}"
+        f"[{n}] Title: {h['title']}\n"
+        + "\n".join(f"Section: {p['section'] or 'unknown'} | Page: {p['page']}\n{p['text']}" for p in h["passages"])
         for n, h in enumerate(hits, 1)
     ]
     user = "Context:\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"

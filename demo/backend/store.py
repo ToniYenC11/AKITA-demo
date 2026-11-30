@@ -20,6 +20,7 @@ from .ingest import (
 
 _model = None
 BATCH = 16
+MAX_PASSAGES = 10  # prompt budget: about 250 tokens each in num_ctx 4096
 OLLAMA = "http://127.0.0.1:11434"
 PDFS = Path(__file__).resolve().parents[2] / "data" / "pdf"
 QUERY_TASK = "Given a question, retrieve passages from research papers that answer it"
@@ -124,11 +125,25 @@ class Store:
         return seed if seed.is_file() and pdf_id(seed.read_bytes()) == doc["id"] else None
 
     def search(self, qvec, k):
+        """Top k documents, each with its passages that rank above the next document."""
         scores = self.vectors @ qvec
-        top = np.argsort(-scores)[:k]
+        groups = {}
+        for i in np.argsort(-scores):
+            doc_id = self.chunks[i]["doc_id"]
+            if doc_id not in groups:
+                if len(groups) == k:
+                    break
+                groups[doc_id] = []
+            groups[doc_id].append(i)
+        # every document keeps its best passage; spare budget goes to the next best passages
+        extra = sorted((i for g in groups.values() for i in g[1:]), key=lambda i: -scores[i])
+        keep = {g[0] for g in groups.values()} | set(extra[: max(MAX_PASSAGES - len(groups), 0)])
         titles = {d["id"]: d["title"] for d in self.docs}
-        return [{**self.chunks[i], "title": titles[self.chunks[i]["doc_id"]], "score": float(scores[i])}
-                for i in top]
+        hits = []
+        for doc_id, idx in groups.items():
+            passages = [{**self.chunks[i], "score": float(scores[i])} for i in idx if i in keep]
+            hits.append({**passages[0], "title": titles[doc_id], "passages": passages})
+        return hits
 
     def ingest_events(self, data, filename, title=None):
         """Steps 1-11 as progress events. Saves only at the end."""

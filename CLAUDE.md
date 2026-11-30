@@ -75,6 +75,9 @@ Tests pin `AKITA_DEVICE=cpu` in `demo/backend/conftest.py`.
 - `store.py`: `Store` keeps `documents.json`, `chunks.json`, and `vectors.npy` under `demo/store/<profile>/` (git-ignored).
   Writes go through a temp file plus `os.replace`, under a lock.
   Search is brute-force cosine (`vectors @ q`) on unit vectors from the profile embedder.
+  `search()` returns the top k documents, so sources never repeat a title.
+  Each hit holds `passages`: its chunks that rank above document k+1, best first, within `MAX_PASSAGES` (10) in total.
+  `answer.build_messages()` puts all passages of a document under one `[n]`.
   fastembed caches its model in `~/.cache/fastembed` (or `FASTEMBED_CACHE_PATH`), not in `/tmp`, so a reboot does not force a download.
   `embed_passages()` is for chunks and `embed_query()` is for questions.
   `ingest_events()` is a generator of progress events, and `add_document()` drains it.

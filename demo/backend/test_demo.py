@@ -80,9 +80,10 @@ def test_mark_cited_parses_markers():
 
 
 def test_build_messages_has_no_author_field():
-    hits = [{"title": "T", "section": None, "page": 3, "text": "chunk"}]
+    hits = [{"title": "T", "passages": [{"section": None, "page": 3, "text": "chunk"},
+                                         {"section": "2 Method", "page": 5, "text": "more"}]}]
     msgs = build_messages("Q?", hits)
-    assert "[1] Title: T | Section: unknown | Page: 3\nchunk" in msgs[1]["content"]
+    assert "[1] Title: T\nSection: unknown | Page: 3\nchunk\nSection: 2 Method | Page: 5\nmore" in msgs[1]["content"]
     assert msgs[1]["content"].endswith("Question: Q?")
     assert "Never write the name of any person" in msgs[0]["content"]
 
@@ -95,6 +96,34 @@ def test_store_search_roundtrip(tmp_path):
     hits = Store(tmp_path).search(np.eye(1, 384, 1, dtype="float32")[0], 1)
     assert hits[0]["text"] == "two" and hits[0]["title"] == "T"
     assert Store(tmp_path).has("a")
+
+
+def test_search_returns_one_passage_per_document(tmp_path):
+    s = Store(tmp_path)
+    q = np.eye(1, 384, dtype="float32")[0]
+    a_vecs = np.array([q, q * 0.9, q * 0.8], dtype="float32")  # doc A holds the top 3 passages
+    s.add({"id": "A", "title": "TA", "filename": "a.pdf"},
+          [{"text": t, "section": None, "page": n} for n, t in enumerate(["a1", "a2", "a3"], 1)], a_vecs)
+    s.add({"id": "B", "title": "TB", "filename": "b.pdf"}, [{"text": "b1", "section": None, "page": 1}],
+          [q * 0.5])
+    hits = s.search(q, 5)
+    assert [(h["doc_id"], h["text"]) for h in hits] == [("A", "a1"), ("B", "b1")]
+    assert [p["text"] for p in hits[0]["passages"]] == ["a1", "a2", "a3"]
+    assert [h["doc_id"] for h in s.search(q, 1)] == ["A"]
+
+
+def test_search_passage_budget_keeps_each_best_passage(tmp_path, monkeypatch):
+    from demo.backend import store as store_mod
+
+    monkeypatch.setattr(store_mod, "MAX_PASSAGES", 3)
+    s = Store(tmp_path)
+    q = np.eye(1, 384, dtype="float32")[0]
+    s.add({"id": "A", "title": "TA", "filename": "a.pdf"},
+          [{"text": f"a{n}", "section": None, "page": n} for n in (1, 2, 3)], [q, q * 0.9, q * 0.8])
+    s.add({"id": "B", "title": "TB", "filename": "b.pdf"},
+          [{"text": f"b{n}", "section": None, "page": n} for n in (1, 2)], [q * 0.85, q * 0.7])
+    hits = s.search(q, 2)  # ranking: a1 a2 b1 a3 b2; budget 3 keeps a1, b1, then a2
+    assert [[p["text"] for p in h["passages"]] for h in hits] == [["a1", "a2"], ["b1"]]
 
 
 @pytest.fixture
