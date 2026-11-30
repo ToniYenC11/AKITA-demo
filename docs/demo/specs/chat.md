@@ -25,7 +25,7 @@ DECISIONS:     DF-4, DF-5, design review raijin-frontend-v1 (Adjust, 2026-11-29)
 7. Below a done answer, "Sources" lists the cited sources in rank order as `[n] Title — Section, p. Page`, with the snippet under it, clamped to 2 lines, in a muted colour.
    When `section` is `null`, write `[n] Title — p. Page`.
    Uncited sources stay behind a "Show all retrieved (<count>)" toggle, which becomes "Hide uncited sources" when open.
-   When no source is cited, show "No source was cited." and keep the toggle.
+   When no source is cited, show "The answer cites no source. These studies match your question best:", list all retrieved sources, and show no toggle (changed 2026-11-30).
 8. Clicking a `[n]` button opens the toggle if source `n` is uncited, scrolls source `n` into view (smooth, nearest), and highlights it with an indigo ring for 2 s.
 9. Errors render in the answer bubble: a title by code, the server `message` under it, and a "Retry" button. Retry runs the same question again in the same turn.
    Titles: `LLM_UNAVAILABLE` "The language model is offline.", `LLM_TIMEOUT` "The model took longer than 180 seconds.", `EMPTY_LIBRARY` "The library is empty.", `NETWORK` "Cannot reach the AKITA server.", any other "The request failed."

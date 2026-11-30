@@ -213,6 +213,7 @@ function Answer({ text, sources }: { text: string; sources: Source[] }) {
   const byN = new Map(sources.map((s) => [s.n, s]));
   const cited = sources.filter((s) => s.cited);
   const uncited = sources.filter((s) => !s.cited);
+  const open = showAll || cited.length === 0; // nothing cited: show what matched
 
   useEffect(() => {
     if (!lit) return;
@@ -284,12 +285,16 @@ function Answer({ text, sources }: { text: string; sources: Source[] }) {
 
       <div className="pt-3 border-t border-slate-800 space-y-2">
         <h3 className="text-[10px] font-black uppercase tracking-wider text-slate-400">Sources</h3>
-        {cited.length === 0 && <p className="text-xs text-slate-500 font-medium">No source was cited.</p>}
+        {cited.length === 0 && (
+          <p className="text-xs text-slate-500 font-medium">
+            The answer cites no source. These studies match your question best:
+          </p>
+        )}
         <ul className="space-y-2">
           {cited.map(row)}
-          {showAll && uncited.map(row)}
+          {open && uncited.map(row)}
         </ul>
-        {uncited.length > 0 && (
+        {cited.length > 0 && uncited.length > 0 && (
           <button
             type="button"
             aria-expanded={showAll}
