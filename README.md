@@ -142,6 +142,7 @@ If `llm_ready` is `false`, Ollama is not running or a model from step 4 is missi
 The answer appears word by word.
 When the answer is complete, the cited sources show under it.
 Click a `[n]` marker to show its source.
+Click the title of a source to open the original PDF in a new tab, at the cited page.
 
 The login, profile, bookmarks, and printer screens use mock data in the browser.
 The mock data resets when you reload the page.

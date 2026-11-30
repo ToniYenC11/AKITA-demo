@@ -21,6 +21,7 @@ from .ingest import (
 _model = None
 BATCH = 16
 OLLAMA = "http://127.0.0.1:11434"
+PDFS = Path(__file__).resolve().parents[2] / "data" / "pdf"
 QUERY_TASK = "Given a question, retrieve passages from research papers that answer it"
 
 
@@ -92,10 +93,13 @@ class Store:
     def has(self, doc_id):
         return any(d["id"] == doc_id for d in self.docs)
 
-    def add(self, doc, chunks, vectors):
+    def add(self, doc, chunks, vectors, pdf=None):
         with self.lock:
             if self.has(doc["id"]):
                 raise IngestError("DUPLICATE", "This PDF is already in the library.")
+            if pdf is not None:  # saved first, so a listed document always has its PDF
+                (self.root / "pdfs").mkdir(exist_ok=True)
+                _write(self.root / "pdfs" / f"{doc['id']}.pdf", lambda f: f.write(pdf))
             docs = self.docs + [doc]
             all_chunks = self.chunks + [{**c, "doc_id": doc["id"]} for c in chunks]
             new = np.asarray(vectors, dtype="float32")
@@ -110,6 +114,14 @@ class Store:
             for d in self.docs:
                 d["title"] = by_filename.get(d["filename"], d["title"])
             _write(self.root / "documents.json", lambda f: f.write(json.dumps(self.docs).encode()))
+
+    def pdf_path(self, doc):
+        """Saved PDF, else the seed file with the same bytes."""
+        saved = self.root / "pdfs" / f"{doc['id']}.pdf"
+        if saved.exists():
+            return saved
+        seed = PDFS / Path(doc["filename"]).name
+        return seed if seed.is_file() and pdf_id(seed.read_bytes()) == doc["id"] else None
 
     def search(self, qvec, k):
         scores = self.vectors @ qvec
@@ -140,7 +152,7 @@ class Store:
         doc = {"id": doc_id, "title": get_title(pdf, filename, title, pages), "filename": filename,
                "pages": n, "chunks": len(chunks),
                "added_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
-        self.add(doc, chunks, np.vstack(parts))
+        self.add(doc, chunks, np.vstack(parts), data)
         yield {"type": "done", "document": doc}
 
     def add_document(self, data, filename, title=None):

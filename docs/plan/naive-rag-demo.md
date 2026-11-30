@@ -126,6 +126,16 @@ Pydantic validation errors keep the FastAPI default (`detail` is a list). The fr
 
 There is no author field. There is no author field anywhere in the store.
 
+### `GET /api/documents/{id}/pdf`
+
+Added 2026-11-30, approved by the captain.
+`200`: the original PDF bytes, `Content-Type: application/pdf`, `Content-Disposition: inline`.
+The server keeps each new PDF in `demo/store/<profile>/pdfs/<id>.pdf`.
+For a document without a kept copy, it uses `data/pdf/<filename>`, but only when the SHA-256 `id` of that file matches.
+`404` with code `PDF_NOT_FOUND` when the document or its PDF is missing.
+The original PDF shows author names. This is the one approved exception to the author rule.
+Chat links each source title to `/api/documents/{id}/pdf#page=<page>` in a new tab.
+
 ### `POST /api/documents?filename=<name>.pdf&title=<optional>`
 
 Request headers: `Content-Type: application/pdf`. Request body: the raw PDF bytes.

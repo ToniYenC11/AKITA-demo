@@ -1,15 +1,12 @@
 import re
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 import httpx
 
 from .ingest import IngestError, pdf_id
 from .device import STORE
-from .store import Store
+from .store import PDFS, Store
 
-ROOT = Path(__file__).resolve().parent.parent
-PDFS = ROOT.parent / "data" / "pdf"
 ATOM = "{http://www.w3.org/2005/Atom}"
 
 

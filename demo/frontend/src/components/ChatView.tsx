@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertCircle, Bot, ChevronDown, ChevronUp, MessageSquare, RefreshCw, SendHorizontal } from 'lucide-react';
-import { Source } from '../lib/akita';
+import { AlertCircle, Bot, ChevronDown, ChevronUp, ExternalLink, MessageSquare, RefreshCw, SendHorizontal } from 'lucide-react';
+import { pdfUrl, Source } from '../lib/akita';
 import { splitCitations } from '../lib/citations';
 import { Chat, ChatTurn, MAX_QUESTION } from '../lib/useChat';
 
@@ -240,7 +240,18 @@ function Answer({ text, sources }: { text: string; sources: Source[] }) {
       }`}
     >
       <p className="text-xs font-bold text-slate-100 break-words">
-        <span className="font-mono text-indigo-300">[{s.n}]</span> {s.title}{' '}
+        <span className="font-mono text-indigo-300">[{s.n}]</span>{' '}
+        <a
+          href={pdfUrl(s.document_id, s.page)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open the PDF in a new tab"
+          className="rounded-sm hover:text-indigo-300 hover:underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+        >
+          {s.title}
+          <ExternalLink aria-hidden="true" className="inline-block w-3 h-3 ml-1 -mt-0.5 opacity-60" />
+          <span className="sr-only"> (opens the PDF in a new tab)</span>
+        </a>{' '}
         <span className="text-slate-400 font-medium">
           — {s.section ? `${s.section}, ` : ''}p. {s.page}
         </span>

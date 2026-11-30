@@ -103,6 +103,11 @@ export async function uploadDocument(file: File, title?: string): Promise<Librar
   });
 }
 
+// URL of the original PDF, opened at one page.
+export function pdfUrl(documentId: string, page: number): string {
+  return `/api/documents/${encodeURIComponent(documentId)}/pdf#page=${page}`;
+}
+
 // GET /api/health.
 export async function health(): Promise<Health> {
   return request<Health>('/api/health');

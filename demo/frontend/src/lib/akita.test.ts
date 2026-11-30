@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { AkitaError, errorFrom, listDocuments, uploadDocument } from './akita';
+import { AkitaError, errorFrom, listDocuments, pdfUrl, uploadDocument } from './akita';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -99,5 +99,12 @@ describe('akita calls', () => {
     expect(called).toBe(false);
     expect(err.code).toBe('TOO_LARGE');
     expect(err.message).toBe('The file is larger than 25 MB.');
+  });
+});
+
+describe('pdfUrl', () => {
+  test('opens the cited page and escapes the id', () => {
+    expect(pdfUrl('3f9a1c0b7d2e', 4)).toBe('/api/documents/3f9a1c0b7d2e/pdf#page=4');
+    expect(pdfUrl('a/b', 1)).toBe('/api/documents/a%2Fb/pdf#page=1');
   });
 });

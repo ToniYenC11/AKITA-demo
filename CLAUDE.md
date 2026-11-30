@@ -75,10 +75,12 @@ Tests pin `AKITA_DEVICE=cpu` in `demo/backend/conftest.py`.
 - `store.py`: `Store` keeps `documents.json`, `chunks.json`, and `vectors.npy` under `demo/store/<profile>/` (git-ignored).
   Writes go through a temp file plus `os.replace`, under a lock.
   Search is brute-force cosine (`vectors @ q`) on unit vectors from the profile embedder.
+  fastembed caches its model in `~/.cache/fastembed` (or `FASTEMBED_CACHE_PATH`), not in `/tmp`, so a reboot does not force a download.
   `embed_passages()` is for chunks and `embed_query()` is for questions.
   `ingest_events()` is a generator of progress events, and `add_document()` drains it.
 - `answer.py`: builds numbered `[n]` context, calls Ollama `/api/chat` with streaming, scrubs author names from the token stream, and marks cited sources.
-- `app.py`: endpoints `/api/health`, `/api/documents` (GET, POST, POST `/stream`), `/api/ask`, `/api/ask/stream`.
+- `app.py`: endpoints `/api/health`, `/api/documents` (GET, POST, POST `/stream`), `/api/documents/{id}/pdf`, `/api/ask`, `/api/ask/stream`.
+  `Store.add()` keeps the PDF in `demo/store/<profile>/pdfs/`; `pdf_path()` falls back to `data/pdf/` only on a hash match.
   The streaming endpoints return NDJSON events (`progress` / `token` / `done` / `error`).
   Errors use `{"detail": {"code", "message"}}`.
   The app mounts `demo/frontend/dist/` at `/` last (only if it exists), so `/api` routes win.
@@ -88,7 +90,8 @@ Upload sends raw PDF bytes as the request body (`Content-Type: application/pdf`,
 
 ## Hard rules for the demo
 
-- No author names anywhere: not in the store, not in API responses, not in LLM output.
+- No author names anywhere: not in the store, not in API JSON, not in LLM output, not in UI text.
+  One approved exception (2026-11-30): `GET /api/documents/{id}/pdf` sends the original PDF, which shows its authors.
   `scrub_authors()` runs on chunks and on the answer stream.
   The arXiv seed reads `entry/title` only, never `entry/author`.
 - The frontend renders every server string as a React text node, never `dangerouslySetInnerHTML`, `innerHTML`, or `document.write`.

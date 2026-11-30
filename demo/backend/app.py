@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -41,6 +41,16 @@ def health():
 @app.get("/api/documents")
 def documents():
     return {"documents": store.docs[::-1]}
+
+
+@app.get("/api/documents/{doc_id}/pdf")
+def document_pdf(doc_id: str):
+    doc = next((d for d in store.docs if d["id"] == doc_id), None)
+    path = doc and store.pdf_path(doc)
+    if not path:
+        raise fail(404, "PDF_NOT_FOUND", "The PDF of this document is not available.")
+    return FileResponse(path, media_type="application/pdf", filename=doc["filename"],
+                        content_disposition_type="inline")
 
 
 @app.post("/api/documents", status_code=201)

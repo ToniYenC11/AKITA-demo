@@ -40,7 +40,8 @@ Acceptance rows in `docs/demo/test-plan.json` carry the same IDs with the `AF-` 
 ## 3. Non-goals
 
 - No new backend endpoint, no CORS, no second server process in production.
-- No PDF viewer. AKITA stores no PDF bytes and no full text to serve. The RAIJIN viewer is deleted.
+- No in-app PDF viewer. The RAIJIN viewer is deleted.
+  Update 2026-11-30: each Chat source title opens the original PDF in a new browser tab (`GET /api/documents/{id}/pdf`).
 - No per-paper chat. `POST /api/ask` searches the whole library. Chat replaces the per-paper Gemini assistant.
 - No Gemini, no Express, no API key of any kind.
 - No real login or real users. The login stays a browser-side mock with the RAIJIN seed users.

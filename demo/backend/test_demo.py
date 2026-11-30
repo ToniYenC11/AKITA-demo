@@ -479,3 +479,30 @@ def test_retitle_changes_only_bad_titles(tmp_path, monkeypatch):
     assert titles() == [bad, good]  # dry run writes nothing
     rt.main(args + ["--apply"])
     assert titles() == ["Real New Title Here", good]
+
+
+# ---- original PDF ----
+def test_pdf_saved_on_add_and_served_inline(client):
+    pdf = b"%PDF-1.4 fake"
+    doc = {"id": "abc", "title": "T", "filename": "paper.pdf"}
+    app_mod.store.add(doc, [], np.zeros((0, 384), dtype="float32"), pdf)
+    r = client.get("/api/documents/abc/pdf")
+    assert r.status_code == 200 and r.content == pdf
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.headers["content-disposition"].startswith("inline")
+
+
+def test_pdf_falls_back_to_seed_file_only_when_bytes_match(client, tmp_path, monkeypatch):
+    from demo.backend import store as store_mod
+
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    (seed / "a.pdf").write_bytes(b"%PDF-seed")
+    monkeypatch.setattr(store_mod, "PDFS", seed)
+    s = app_mod.store
+    s.add({"id": store_mod.pdf_id(b"%PDF-seed"), "title": "A", "filename": "a.pdf"}, [], np.zeros((0, 384)))
+    s.add({"id": "other", "title": "B", "filename": "../seed/a.pdf"}, [], np.zeros((0, 384)))
+    assert client.get(f"/api/documents/{store_mod.pdf_id(b'%PDF-seed')}/pdf").content == b"%PDF-seed"
+    r = client.get("/api/documents/other/pdf")
+    assert (r.status_code, code(r)) == (404, "PDF_NOT_FOUND")
+    assert code(client.get("/api/documents/missing/pdf")) == "PDF_NOT_FOUND"
