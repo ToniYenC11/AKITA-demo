@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Q&amp;A: naive RAG demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Paper Q&amp;A</h1>
+  <p class="lead">A small demo of retrieval-augmented generation. Add papers, then ask questions. Answers cite the passages they use.</p>
+  <p id="health" class="health" role="status">Checking the server...</p>
+</header>
+
+<main class="layout">
+  <section class="panel" aria-labelledby="upload-title">
+    <h2 id="upload-title">1. Upload</h2>
+    <p class="hint">The server reads each PDF, splits it into short passages, and stores them as searchable vectors.</p>
+    <form id="upload-form">
+      <label for="files">PDF files</label>
+      <input id="files" type="file" accept="application/pdf,.pdf" multiple>
+      <button id="upload-btn" type="submit">Add to library</button>
+    </form>
+    <p id="upload-overall" class="overall" role="status" hidden></p>
+    <ul id="upload-status" class="status-list" aria-live="polite"></ul>
+  </section>
+
+  <section class="panel" aria-labelledby="library-title">
+    <h2 id="library-title">2. Library <span id="library-count" class="count"></span></h2>
+    <p class="hint">These papers are searchable. The page shows only title, pages, passages, and date.</p>
+    <p id="library-error" class="msg error" role="alert" hidden></p>
+    <p id="library-empty" class="empty" hidden>The library is empty. Upload a PDF in step 1 to start.</p>
+    <ul id="library-list" class="doc-list"></ul>
+  </section>
+
+  <section class="panel ask" aria-labelledby="ask-title">
+    <h2 id="ask-title">3. Ask</h2>
+    <p class="hint">Your question is matched to the closest passages. A local language model then writes an answer from them.</p>
+    <form id="ask-form">
+      <label for="question">Your question</label>
+      <textarea id="question" rows="3" maxlength="1000" required></textarea>
+      <button id="ask-btn" type="submit">Ask</button>
+    </form>
+    <p id="ask-status" class="hint" role="status" hidden></p>
+    <p id="ask-error" class="msg error" role="alert" hidden></p>
+    <div id="result" aria-live="polite" hidden>
+      <h3>Answer</h3>
+      <p id="answer" class="answer"></p>
+      <div id="sources" hidden>
+        <h3>Sources</h3>
+        <p id="no-cited" class="hint" hidden>The answer cites no passage.</p>
+        <ol id="cited-list" class="src-list"></ol>
+        <button id="toggle-all" type="button" class="link" aria-expanded="false" hidden>Show all retrieved</button>
+        <ol id="other-list" class="src-list" hidden></ol>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
