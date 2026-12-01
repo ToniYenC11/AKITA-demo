@@ -3,7 +3,8 @@ import argparse
 from pathlib import Path
 
 from .ingest import bad_title, extract_pages, get_title, open_pdf
-from .seed import PDFS, ROOT
+from .device import STORE
+from .seed import PDFS
 from .store import Store
 
 
@@ -24,7 +25,7 @@ def plan(store, pdf_dir):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
-    ap.add_argument("--store", default=ROOT / "store")
+    ap.add_argument("--store", default=STORE)
     ap.add_argument("--pdfs", default=PDFS)
     a = ap.parse_args(argv)
     store = Store(a.store)

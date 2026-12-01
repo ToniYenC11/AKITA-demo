@@ -1,8 +1,22 @@
-data/
-.env
-.venv/
-data/*.pdf
+# Python
 __pycache__/
+*.py[oc]
 *.egg-info/
-.vscode
+build/
+dist/
+wheels/
+
+# Virtual environments
+.venv/
+
+# Local secrets
+.env
+
+# Data and local-only files
+data/
 docs/diagrams/
+.vscode
+
+# Agent files: keep only the project contract
+.claude/*
+!.claude/PROJECT.json

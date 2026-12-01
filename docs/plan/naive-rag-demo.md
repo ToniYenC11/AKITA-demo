@@ -6,6 +6,12 @@ It does not follow or change any other document in `docs/plan/` or `docs/specs/`
 
 ## 0. Fixed decisions and the facts they rest on
 
+Update 2026-11-30: the LLM and embedder below are the `cpu` profile.
+A machine with an NVIDIA GPU uses the `gpu` profile: `qwen3:4b-instruct-2507-q4_K_M` and `qwen3-embedding:0.6b` (1,024 dims), both on Ollama.
+`AKITA_DEVICE=cpu|gpu` overrides the detection.
+Each profile has its own store under `demo/store/<profile>/`.
+See `demo/backend/device.py`.
+
 - Pipeline: naive RAG only. No keyword search, no rank fusion, no reranker, no graph, no query rewriting.
 - LLM: `llama3.2:3b` on the local Ollama server (`http://127.0.0.1:11434`). Checked 2026-10-04: Ollama runs, but the model is not pulled yet.
 - Embedder: `BAAI/bge-small-en-v1.5` through fastembed, CPU, 384 dimensions. Use `passage_embed` for chunks and `query_embed` for questions (fastembed docs, checked through Context7 on 2026-10-04).
@@ -21,12 +27,14 @@ It does not follow or change any other document in `docs/plan/` or `docs/specs/`
 
 Ingest (upload or seed):
 
-1. Receive PDF bytes. Reject the file if it does not start with `%PDF-` or is larger than 25 MB.
+1. Receive PDF bytes. Reject the file if it does not start with `%PDF-` or is larger than 100 MB (changed from 25 MB on 2026-11-30).
 2. Compute `id` = first 12 hex characters of SHA-256 of the bytes. Reject a duplicate `id`.
 3. Get the title (updated 2026-10-05): the `title` request field, else the PDF metadata Title if it passes `bad_title()`, else the largest-font text block on page 1, else the first plausible line in the first 10 lines of page 1, else the filename stem. `bad_title()` rejects arXiv stamps, URLs, file names, journal headers, affiliations, and author lists. Measured on the 49 seed PDFs without arXiv: 42 exact and 48 near matches. Fix old titles with `uv run python -m demo.backend.retitle` (dry run; add `--apply` to write).
 4. Extract the text of each page with `pypdfium2`.
 5. Remove the author block: on page 1, drop all text before the first line that starts with `Abstract` (case-insensitive).
 6. Remove the reference list: drop all text from the first line that is only `References` or `Bibliography` to the end of the document.
+   Updated 2026-11-30: also `REFERENCE` (singular, capitals only, because `Reference` is a common table header).
+   Ignore such a line on a table-of-contents page, where more than half of the lines end in a page number.
 7. Scrub author mentions in the remaining text with `scrub_authors()` (see section 4).
 8. Track the current section heading line by line (see the heading rule below). Store the heading with each chunk.
 9. Split each page into chunks of 1,000 characters with 150 characters of overlap. A chunk never crosses a page boundary.
@@ -36,8 +44,10 @@ Ingest (upload or seed):
 Ask:
 
 12. Receive the question. Embed it with `query_embed`. Normalize it.
-13. Compute `vectors @ q` and take the top `k` chunks (default 5).
-14. Number the chunks `[1]` to `[k]` and put them in the prompt with title, section, and page.
+13. Compute `vectors @ q`. Walk the chunks from the highest score down and group them by document. Stop when a document number `k + 1` (default `k` is 5) appears.
+    Each of the `k` documents keeps its best chunk. The other chunks of these documents fill the rest of a 10-chunk budget (`MAX_PASSAGES`) in score order.
+    Updated 2026-11-30: before, several of the `k` sources could be the same paper.
+14. Number the documents `[1]` to `[k]`. Under each number, put the title once, then each kept chunk with its section and page, best chunk first.
 15. Send the prompt to Ollama `/api/chat` with `stream: true` (updated 2026-10-04; see section 8).
 16. Run `scrub_authors()` on the answer.
 17. Find the `[n]` markers in the answer. Mark those sources `cited: true`.
@@ -68,6 +78,8 @@ Backend root: `demo/backend/` (one coding-backend agent).
 
 Frontend root: `demo/frontend/` (one coding-frontend agent). Plain HTML, CSS, and JavaScript. No build step, no framework.
 
+Update 2026-11-29: the RAIJIN React app replaced this frontend. See `docs/demo/raijin-frontend.md`. The table below is historical.
+
 | Path | Purpose |
 |---|---|
 | `demo/frontend/index.html` | One page with three panels: Upload, Library, Ask. |
@@ -88,7 +100,7 @@ Run one uvicorn worker only. The library lives in process memory.
 Error body for every error (FastAPI `HTTPException` with a dict `detail`):
 
 ```json
-{ "detail": { "code": "NOT_PDF", "message": "The file is not a PDF." } }
+{ "detail": { "code": "NOT_PDF", "message": "The file is not a PDF, or it is damaged. Export the PDF again and upload the new file." } }
 ```
 
 Pydantic validation errors keep the FastAPI default (`detail` is a list). The frontend shows `detail.message` when it exists, else the text `Request failed (<status>)`.
@@ -118,6 +130,16 @@ Pydantic validation errors keep the FastAPI default (`detail` is a list). The fr
 
 There is no author field. There is no author field anywhere in the store.
 
+### `GET /api/documents/{id}/pdf`
+
+Added 2026-11-30, approved by the captain.
+`200`: the original PDF bytes, `Content-Type: application/pdf`, `Content-Disposition: inline`.
+The server keeps each new PDF in `demo/store/<profile>/pdfs/<id>.pdf`.
+For a document without a kept copy, it uses `data/pdf/<filename>`, but only when the SHA-256 `id` of that file matches.
+`404` with code `PDF_NOT_FOUND` when the document or its PDF is missing.
+The original PDF shows author names. This is the one approved exception to the author rule.
+Chat links each source title to `/api/documents/{id}/pdf#page=<page>` in a new tab.
+
 ### `POST /api/documents?filename=<name>.pdf&title=<optional>`
 
 Request headers: `Content-Type: application/pdf`. Request body: the raw PDF bytes.
@@ -130,7 +152,7 @@ The frontend sends `fetch(url, { method: "POST", headers: {"Content-Type": "appl
 | 400 | `MISSING_FILENAME` | `filename` is absent or empty. |
 | 400 | `NOT_PDF` | The body does not start with `%PDF-`, or `pypdfium2` cannot open it. |
 | 409 | `DUPLICATE` | A document with the same SHA-256 `id` exists. `message` names its title. |
-| 413 | `TOO_LARGE` | The body is larger than 25 MB (26,214,400 bytes). |
+| 413 | `TOO_LARGE` | The body is larger than 100 MB (104,857,600 bytes). |
 | 422 | `NO_TEXT` | Zero chunks after cleaning (for example, a scanned PDF with no text layer). |
 
 The call is synchronous. One paper takes a few seconds on CPU. The frontend shows a busy state until the response arrives.
@@ -159,7 +181,7 @@ Request:
 }
 ```
 
-`sources` holds all `k` retrieved chunks in rank order. `cited` is `true` when `[n]` appears in `answer`.
+`sources` holds one entry for each of up to `k` different documents, in rank order. `section`, `page`, `score`, and `snippet` come from the best chunk of the document. `cited` is `true` when `[n]` appears in `answer`.
 `snippet` is the first 300 characters of the scrubbed chunk. `section` can be `null`.
 The frontend shows cited sources first, as `[n] Title — Section, p. Page`, and hides uncited ones behind a "Show all retrieved" toggle.
 
@@ -196,8 +218,11 @@ User message layout:
 
 ```text
 Context:
-[1] Title: <title> | Section: <section or "unknown"> | Page: <page>
+[1] Title: <title>
+Section: <section or "unknown"> | Page: <page>
 <chunk text>
+Section: <section or "unknown"> | Page: <page>
+<next chunk of the same document>
 
 [2] ...
 

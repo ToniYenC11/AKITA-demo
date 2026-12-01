@@ -1,0 +1,87 @@
+{
+  "updated": "2026-11-29",
+  "session": 1,
+  "phase": "TF-1..TF-4 done; gate 2 Ship; gate 3 19/20 pass, AF-8 blocked on qa re-check",
+  "planning_closed": true,
+  "next_action": "Captain: review the uncommitted diff, re-run AF-8 filter check (or accept planner evidence), decide QF-1..QF-4, then commit.",
+  "decided": [
+    {
+      "date": "2026-11-29",
+      "what": "Vite app in demo/frontend, FastAPI mounts dist, Vite proxy in dev",
+      "decision_id": "DF-1"
+    },
+    {
+      "date": "2026-11-29",
+      "what": "Library, upload, chat on AKITA; kiosk features as browser mock; viewer and history deleted",
+      "decision_id": "DF-2"
+    },
+    {
+      "date": "2026-11-29",
+      "what": "mockServer behind safeFetchJson, prefix list only",
+      "decision_id": "DF-3"
+    },
+    {
+      "date": "2026-11-29",
+      "what": "Chat state and stream owned by App via useChat; done.answer replaces streamed text",
+      "decision_id": "DF-4"
+    },
+    {
+      "date": "2026-11-29",
+      "what": "bun test with @types/bun",
+      "decision_id": "DF-5"
+    }
+  ],
+  "blocked": [
+    {
+      "what": "AF-8 status",
+      "needs": "qa re-check of filter evidence",
+      "owner": "captain"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "QF-1",
+      "question": "Dated ship event?",
+      "owner": "captain"
+    },
+    {
+      "id": "QF-2",
+      "question": "Fix system Ollama service (OLLAMA_MODELS=/mnt/ollama/models not traversable)",
+      "owner": "captain"
+    },
+    {
+      "id": "QF-3",
+      "question": "Keep mock kiosk features?",
+      "owner": "captain"
+    },
+    {
+      "id": "QF-4",
+      "question": "Commit?",
+      "owner": "captain"
+    },
+    {
+      "id": "QF-5",
+      "question": "Run `uv sync` to fix .venv entry points that point at the old AKITA repo (plain `uv run uvicorn` 500s on /api/ask)",
+      "owner": "captain"
+    }
+  ],
+  "slices": [
+    {
+      "id": "TF-1",
+      "status": "done"
+    },
+    {
+      "id": "TF-2",
+      "status": "done"
+    },
+    {
+      "id": "TF-3",
+      "status": "done"
+    },
+    {
+      "id": "TF-4",
+      "status": "done"
+    }
+  ],
+  "attempts": []
+}

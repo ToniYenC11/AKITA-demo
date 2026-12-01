@@ -5,7 +5,8 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 
-MAX_BYTES = 26_214_400
+MAX_BYTES = 104_857_600  # 100 MB; theses with photos reach about 60 MB
+NOT_PDF = "The file is not a PDF, or it is damaged. Export the PDF again and upload the new file."
 CHUNK, OVERLAP = 1000, 150
 
 HEADING = re.compile(
@@ -14,8 +15,9 @@ HEADING = re.compile(
     r"|Experiments?|Results|Discussion|Conclusions?|Limitations)\s*$",
     re.IGNORECASE,
 )
-
-REFS = re.compile(r"^(\d+\.?\s+|[IVX]+\.?\s+)?(references|bibliography)$", re.IGNORECASE)
+# singular only in capitals: "Reference" is also a table column header
+REFS = re.compile(r"^(\d+\.?\s+|[IVXivx]+\.?\s+)?((?i:references|bibliography)|REFERENCE)$")
+TOC_ENTRY = re.compile(r"(^|\s|\.)\d{1,3}$")  # line that ends in a page number
 EMAIL = re.compile(r"\S+@\S+\.\w+")
 NAME = r"[A-Z][A-Za-z'’-]+"
 ET_AL = re.compile(rf"{NAME}(?: and {NAME})? et al\.(?:\s*\(\d{{4}}\)|,\s*\d{{4}})?")
@@ -36,11 +38,11 @@ def pdf_id(data):
 
 def open_pdf(data):
     if not data.startswith(b"%PDF-"):
-        raise IngestError("NOT_PDF", "The file is not a PDF.")
+        raise IngestError("NOT_PDF", NOT_PDF)
     try:
         return pdfium.PdfDocument(data)
     except pdfium.PdfiumError:
-        raise IngestError("NOT_PDF", "The file is not a PDF.") from None
+        raise IngestError("NOT_PDF", NOT_PDF) from None
 
 def extract_pages(pdf):
     return [p.get_textpage().get_text_range() for p in pdf]
@@ -116,6 +118,12 @@ def get_title(pdf, filename, title=None, pages=()):
     return line or Path(filename).stem
 
 
+def toc_page(lines):
+    """True when most lines end in a page number."""
+    lines = [ln.strip() for ln in lines if ln.strip()]
+    return len(lines) >= 5 and sum(bool(TOC_ENTRY.search(ln)) for ln in lines) > len(lines) / 2
+
+
 def clean_pages(pages):
     """Steps 5-7: page text to scrubbed lines per page."""
     out = []
@@ -125,7 +133,7 @@ def clean_pages(pages):
             start = next((n for n, ln in enumerate(lines) if ln.strip().lower().startswith("abstract")), 0)
             lines = lines[start:]
         ref = next((n for n, ln in enumerate(lines) if REFS.match(ln.strip())), None)
-        if ref is not None:
+        if ref is not None and not toc_page(lines):
             out.append(lines[:ref])
             break
         out.append(lines)

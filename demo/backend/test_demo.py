@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from demo.backend import answer as answer_mod
 from demo.backend import app as app_mod
 from demo.backend.answer import build_messages, mark_cited
-from demo.backend.ingest import IngestError, chunk_pages, clean_pages, scrub_authors
+from demo.backend.ingest import MAX_BYTES, IngestError, chunk_pages, clean_pages, scrub_authors
 from demo.backend.store import Store
 
 
@@ -41,6 +41,17 @@ def test_clean_drops_references_and_later_pages():
     pages = ["Abstract a\nbody", "text\nReferences\n[1] Roe, J.", "[2] Doe, J."]
     out = clean_pages(pages)
     assert out == [["Abstract a", "body"], ["text"]]
+
+
+def test_clean_skips_references_entry_in_table_of_contents():
+    toc = "Design Calculation 33\nWiring Diagram 43\nConclusion 87\nREFERENCES\n91\nAPPENDIXES 95"
+    out = clean_pages(["Abstract a", toc, "body\nREFERENCE\nRoe, J. (2011).", "Appendix"])
+    assert out == [["Abstract a"], toc.splitlines(), ["body"]]
+
+
+def test_clean_singular_reference_only_in_capitals():
+    assert clean_pages(["Abstract a\nReference\nDHT22\nbody"]) == [["Abstract a", "Reference", "DHT22", "body"]]
+    assert clean_pages(["Abstract a\nREFERENCE\nRoe"]) == [["Abstract a"]]
 
 
 def test_clean_references_with_number_prefix():
@@ -80,9 +91,10 @@ def test_mark_cited_parses_markers():
 
 
 def test_build_messages_has_no_author_field():
-    hits = [{"title": "T", "section": None, "page": 3, "text": "chunk"}]
+    hits = [{"title": "T", "passages": [{"section": None, "page": 3, "text": "chunk"},
+                                         {"section": "2 Method", "page": 5, "text": "more"}]}]
     msgs = build_messages("Q?", hits)
-    assert "[1] Title: T | Section: unknown | Page: 3\nchunk" in msgs[1]["content"]
+    assert "[1] Title: T\nSection: unknown | Page: 3\nchunk\nSection: 2 Method | Page: 5\nmore" in msgs[1]["content"]
     assert msgs[1]["content"].endswith("Question: Q?")
     assert "Never write the name of any person" in msgs[0]["content"]
 
@@ -91,10 +103,58 @@ def test_store_search_roundtrip(tmp_path):
     s = Store(tmp_path)
     doc = {"id": "a", "title": "T", "filename": "a.pdf", "pages": 1, "chunks": 2}
     chunks = [{"text": "one", "section": None, "page": 1}, {"text": "two", "section": "X", "page": 1}]
-    s.add(doc, chunks, np.array([[1, 0], [0, 1]], dtype="float32"))
-    hits = Store(tmp_path).search(np.array([0, 1], dtype="float32"), 1)
+    s.add(doc, chunks, np.eye(2, 384, dtype="float32"))
+    hits = Store(tmp_path).search(np.eye(1, 384, 1, dtype="float32")[0], 1)
     assert hits[0]["text"] == "two" and hits[0]["title"] == "T"
     assert Store(tmp_path).has("a")
+
+
+def test_two_processes_on_one_library_keep_both_documents(tmp_path):
+    server, seed = Store(tmp_path), Store(tmp_path)  # e.g. uvicorn and make seed
+    v = np.zeros((1, 384), dtype="float32")
+    server.add({"id": "up", "title": "U", "filename": "u.pdf"}, [{"text": "u", "section": None, "page": 1}], v)
+    seed.add({"id": "sd", "title": "S", "filename": "s.pdf"}, [{"text": "s", "section": None, "page": 1}], v)
+    seed.retitle({"u.pdf": "U2"})
+    disk = Store(tmp_path)
+    assert [(d["id"], d["title"]) for d in disk.docs] == [("up", "U2"), ("sd", "S")]
+    assert [c["text"] for c in disk.chunks] == ["u", "s"] and disk.vectors.shape == (2, 384)
+    with pytest.raises(IngestError):
+        server.add({"id": "sd", "title": "S", "filename": "s.pdf"}, [], np.zeros((0, 384)))
+
+
+def test_server_lists_documents_another_process_added(client, tmp_path):
+    seed = Store(tmp_path)  # the client fixture's server store uses the same folder
+    seed.add({"id": "sd", "title": "S", "filename": "s.pdf"}, [], np.zeros((0, 384)))
+    assert [d["id"] for d in client.get("/api/documents").json()["documents"]] == ["sd"]
+    assert client.get("/api/health").json()["documents"] == 1
+
+
+def test_search_returns_one_passage_per_document(tmp_path):
+    s = Store(tmp_path)
+    q = np.eye(1, 384, dtype="float32")[0]
+    a_vecs = np.array([q, q * 0.9, q * 0.8], dtype="float32")  # doc A holds the top 3 passages
+    s.add({"id": "A", "title": "TA", "filename": "a.pdf"},
+          [{"text": t, "section": None, "page": n} for n, t in enumerate(["a1", "a2", "a3"], 1)], a_vecs)
+    s.add({"id": "B", "title": "TB", "filename": "b.pdf"}, [{"text": "b1", "section": None, "page": 1}],
+          [q * 0.5])
+    hits = s.search(q, 5)
+    assert [(h["doc_id"], h["text"]) for h in hits] == [("A", "a1"), ("B", "b1")]
+    assert [p["text"] for p in hits[0]["passages"]] == ["a1", "a2", "a3"]
+    assert [h["doc_id"] for h in s.search(q, 1)] == ["A"]
+
+
+def test_search_passage_budget_keeps_each_best_passage(tmp_path, monkeypatch):
+    from demo.backend import store as store_mod
+
+    monkeypatch.setattr(store_mod, "MAX_PASSAGES", 3)
+    s = Store(tmp_path)
+    q = np.eye(1, 384, dtype="float32")[0]
+    s.add({"id": "A", "title": "TA", "filename": "a.pdf"},
+          [{"text": f"a{n}", "section": None, "page": n} for n in (1, 2, 3)], [q, q * 0.9, q * 0.8])
+    s.add({"id": "B", "title": "TB", "filename": "b.pdf"},
+          [{"text": f"b{n}", "section": None, "page": n} for n in (1, 2)], [q * 0.85, q * 0.7])
+    hits = s.search(q, 2)  # ranking: a1 a2 b1 a3 b2; budget 3 keeps a1, b1, then a2
+    assert [[p["text"] for p in h["passages"]] for h in hits] == [["a1", "a2"], ["b1"]]
 
 
 @pytest.fixture
@@ -111,7 +171,7 @@ def test_upload_errors(client):
     assert code(client.post("/api/documents", content=b"%PDF-1")) == "MISSING_FILENAME"
     r = client.post("/api/documents?filename=a.pdf", content=b"hello")
     assert (r.status_code, code(r)) == (400, "NOT_PDF")
-    r = client.post("/api/documents?filename=a.pdf", content=b"%PDF-" + b"0" * 26_214_400)
+    r = client.post("/api/documents?filename=a.pdf", content=b"%PDF-" + b"0" * MAX_BYTES)
     assert (r.status_code, code(r)) == (413, "TOO_LARGE")
     r = client.post("/api/documents?filename=a.pdf", content=b"%PDF-broken")
     assert (r.status_code, code(r)) == (400, "NOT_PDF")
@@ -128,7 +188,64 @@ def test_ask_errors(client):
 def test_health_survives_ollama_down(client, monkeypatch):
     monkeypatch.setattr(app_mod, "OLLAMA", "http://127.0.0.1:1")
     r = client.get("/api/health")
-    assert r.json() == {"status": "ok", "documents": 0, "chunks": 0, "llm": "llama3.2:3b", "llm_ready": False}
+    assert r.json() == {"status": "ok", "documents": 0, "chunks": 0, "llm": "llama3.2:3b", "llm_ready": False,
+                        "device": "cpu", "embedder": "BAAI/bge-small-en-v1.5"}
+
+
+# ---- device profile ----
+def test_pick_env_wins_over_detection():
+    from demo.backend.device import CPU, GPU, pick
+
+    assert pick({"AKITA_DEVICE": "cpu"}, gpu=lambda: True) is CPU
+    assert pick({"AKITA_DEVICE": " GPU "}, gpu=lambda: False) is GPU
+    assert pick({}, gpu=lambda: True) is GPU
+    assert pick({}, gpu=lambda: False) is CPU
+    with pytest.raises(ValueError):
+        pick({"AKITA_DEVICE": "cuda"})
+
+
+def test_store_rejects_vectors_of_other_dim(tmp_path):
+    np.save(tmp_path / "vectors.npy", np.zeros((2, 1024), dtype="float32"))
+    with pytest.raises(RuntimeError, match="Seed this store again"):
+        Store(tmp_path)
+
+
+def gpu_embed(monkeypatch, handler):
+    from demo.backend import store as store_mod
+    from demo.backend.device import GPU
+
+    monkeypatch.setattr(store_mod, "PROFILE", GPU)
+    monkeypatch.setattr(store_mod.httpx, "post", handler)
+    return store_mod
+
+
+def test_gpu_query_has_instruction_and_passages_do_not(monkeypatch):
+    sent = []
+
+    def post(url, json, timeout):
+        sent.append(json)
+        return httpx.Response(200, json={"embeddings": [[3.0, 4.0]] * len(json["input"])})
+
+    store_mod = gpu_embed(monkeypatch, post)
+    assert np.allclose(store_mod.embed_query("why?"), [0.6, 0.8])
+    assert store_mod.embed_passages(["a", "b"]).shape == (2, 2)
+    assert sent[0]["model"] == "qwen3-embedding:0.6b"
+    assert sent[0]["input"][0].startswith("Instruct: ") and sent[0]["input"][0].endswith("\nQuery:why?")
+    assert sent[1]["input"] == ["a", "b"]
+
+
+def test_gpu_embedder_down_is_503(seeded, monkeypatch):
+    from demo.backend import store as store_mod
+
+    def post(*a, **kw):
+        raise httpx.ConnectError("x")
+
+    gpu_embed(monkeypatch, post)
+    monkeypatch.setattr(app_mod, "embed_query", store_mod.embed_query)
+    r = seeded.post("/api/ask", json={"question": "hi"})
+    assert (r.status_code, code(r)) == (503, "LLM_UNAVAILABLE")
+    gpu_embed(monkeypatch, lambda *a, **kw: httpx.Response(404))
+    assert seeded.post("/api/ask", json={"question": "hi"}).status_code == 503
 
 
 def test_ingest_error_has_code():
@@ -294,7 +411,7 @@ def test_upload_stream_pre_stream_errors_are_http(client, monkeypatch):
     assert code(client.post("/api/documents/stream", content=b"%PDF-1")) == "MISSING_FILENAME"
     r = upload_stream(client, b"hello")
     assert (r.status_code, code(r)) == (400, "NOT_PDF")
-    r = upload_stream(client, b"%PDF-" + b"0" * 26_214_400)
+    r = upload_stream(client, b"%PDF-" + b"0" * MAX_BYTES)
     assert (r.status_code, code(r)) == (413, "TOO_LARGE")
     fake_pdf(monkeypatch, ["Abstract body"])
     assert upload_stream(client).status_code == 200
@@ -422,3 +539,42 @@ def test_retitle_changes_only_bad_titles(tmp_path, monkeypatch):
     assert titles() == [bad, good]  # dry run writes nothing
     rt.main(args + ["--apply"])
     assert titles() == ["Real New Title Here", good]
+
+
+# ---- original PDF ----
+def test_pdf_saved_on_add_and_served_inline(client):
+    pdf = b"%PDF-1.4 fake"
+    doc = {"id": "abc", "title": "T", "filename": "paper.pdf"}
+    app_mod.store.add(doc, [], np.zeros((0, 384), dtype="float32"), pdf)
+    r = client.get("/api/documents/abc/pdf")
+    assert r.status_code == 200 and r.content == pdf
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.headers["content-disposition"].startswith("inline")
+
+
+def test_pdf_falls_back_to_seed_file_only_when_bytes_match(client, tmp_path, monkeypatch):
+    from demo.backend import store as store_mod
+
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    (seed / "a.pdf").write_bytes(b"%PDF-seed")
+    monkeypatch.setattr(store_mod, "PDFS", seed)
+    s = app_mod.store
+    s.add({"id": store_mod.pdf_id(b"%PDF-seed"), "title": "A", "filename": "a.pdf"}, [], np.zeros((0, 384)))
+    s.add({"id": "other", "title": "B", "filename": "../seed/a.pdf"}, [], np.zeros((0, 384)))
+    assert client.get(f"/api/documents/{store_mod.pdf_id(b'%PDF-seed')}/pdf").content == b"%PDF-seed"
+    r = client.get("/api/documents/other/pdf")
+    assert (r.status_code, code(r)) == (404, "PDF_NOT_FOUND")
+    assert code(client.get("/api/documents/missing/pdf")) == "PDF_NOT_FOUND"
+
+
+# ---- seed ----
+def test_seed_finds_pdfs_in_any_case_and_sends_only_arxiv_ids(tmp_path):
+    from demo.backend.seed import ARXIV_ID, pdf_files
+
+    for name in ["a.pdf", "B~1.PDF", "notes.txt"]:
+        (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "sub").mkdir()
+    assert [p.name for p in pdf_files(tmp_path)] == ["B~1.PDF", "a.pdf"]
+    assert [s for s in ["2305.07875v3", "1507.07190", "1 - MANUSCRIPT", "2C_DEV~1"] if ARXIV_ID.match(s)] == \
+        ["2305.07875v3", "1507.07190"]

@@ -1,0 +1,385 @@
+{
+  "coverage_check": {
+    "rows": [
+      {
+        "requirement": "RF-1",
+        "priority": "v1",
+        "a_rows": [
+          "AF-1"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-2",
+        "priority": "v1",
+        "a_rows": [
+          "AF-2"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-3",
+        "priority": "v1",
+        "a_rows": [
+          "AF-3"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-4",
+        "priority": "v1",
+        "a_rows": [
+          "AF-4"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-5",
+        "priority": "v1",
+        "a_rows": [
+          "AF-5"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-6",
+        "priority": "v1",
+        "a_rows": [
+          "AF-6"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-7",
+        "priority": "v1",
+        "a_rows": [
+          "AF-7"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-8",
+        "priority": "v1",
+        "a_rows": [
+          "AF-8"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-9",
+        "priority": "v1",
+        "a_rows": [
+          "AF-9"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-10",
+        "priority": "v1",
+        "a_rows": [
+          "AF-10"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-11",
+        "priority": "v1",
+        "a_rows": [
+          "AF-11"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "RF-12",
+        "priority": "v1",
+        "a_rows": [
+          "AF-12"
+        ],
+        "covered": true
+      }
+    ]
+  },
+  "acceptance_rows": [
+    {
+      "id": "AF-1",
+      "verifies": "RF-1",
+      "level": "system",
+      "precondition": "dist built",
+      "steps": [
+        "bun run --cwd demo/frontend build",
+        "start uvicorn on 5002, no Node process",
+        "open http://127.0.0.1:5002/",
+        "curl /api/health"
+      ],
+      "expected": "RAIJIN login page renders; /api/health returns JSON",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-2",
+      "verifies": "RF-2",
+      "level": "e2e",
+      "precondition": "Ollama serves llama3.2:3b on 11434; library seeded (50 documents); backend on 5002 after a build; bun run --cwd demo/frontend dev",
+      "steps": [
+        "open http://127.0.0.1:5173/",
+        "log in, open Chat, ask a seeded-paper question"
+      ],
+      "expected": "Answer text grows in more than one step before done",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-3",
+      "verifies": "RF-3",
+      "level": "e2e",
+      "precondition": "Ollama serves llama3.2:3b on 11434; library seeded (50 documents); backend on 5002 after a build",
+      "steps": [
+        "log in 1234 / PARKER, click Chat",
+        "log out, log in admin_group2 / 7654 (admin), click Chat"
+      ],
+      "expected": "Chat view shows in both roles; nav item shows active state",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-4",
+      "verifies": "RF-4",
+      "level": "e2e",
+      "precondition": "Ollama serves llama3.2:3b on 11434; library seeded (50 documents); backend on 5002 after a build",
+      "steps": [
+        "open Chat",
+        "ask: What problem does the quantum systems control paper address?"
+      ],
+      "expected": "Waiting state with a rising seconds counter, then text in pieces, then the final answer",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-5",
+      "verifies": "RF-5",
+      "level": "e2e",
+      "precondition": "AF-4 done",
+      "steps": [
+        "click a [n] button in the answer",
+        "click Show all retrieved"
+      ],
+      "expected": "Source n scrolls into view with an indigo ring; uncited sources appear; null section shows no section text",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-6",
+      "verifies": "RF-6",
+      "level": "e2e",
+      "precondition": "Ollama stopped",
+      "steps": [
+        "ask a question",
+        "start Ollama, click Retry"
+      ],
+      "expected": "Error bubble titled 'The language model is offline.' with server message; Retry then answers",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-7",
+      "verifies": "RF-7",
+      "level": "e2e",
+      "precondition": "two answered turns",
+      "steps": [
+        "switch to another tab and back",
+        "log out and log in"
+      ],
+      "expected": "Turns survive the tab switch; logout clears them",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-8",
+      "verifies": "RF-8",
+      "level": "e2e",
+      "precondition": "Ollama serves llama3.2:3b on 11434; library seeded (50 documents); backend on 5002 after a build",
+      "steps": [
+        "open the student library",
+        "open the admin manuscripts table",
+        "type part of a title in the filter"
+      ],
+      "expected": "50 real titles newest first; no mock manuscript; filter narrows the list",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "blocked",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-9",
+      "verifies": "RF-9",
+      "level": "e2e",
+      "precondition": "admin logged in; a PDF not in the library",
+      "steps": [
+        "upload it",
+        "upload the same file again"
+      ],
+      "expected": "New title on top without reload; second upload shows the DUPLICATE message",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-10",
+      "verifies": "RF-10",
+      "level": "system",
+      "precondition": null,
+      "steps": [
+        "grep -rniE 'author' demo/frontend/src | grep -viE 'authenticat|authoriz'"
+      ],
+      "expected": "prints nothing",
+      "automated": "yes",
+      "command": "grep -rniE 'author' demo/frontend/src | grep -viE 'authenticat|authoriz'; test $? -eq 1",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-11",
+      "verifies": "RF-11",
+      "level": "system",
+      "precondition": null,
+      "steps": [
+        "grep -rnE 'dangerouslySetInnerHTML|innerHTML|document\\.write' demo/frontend/src"
+      ],
+      "expected": "prints nothing",
+      "automated": "yes",
+      "command": "! grep -rnE 'dangerouslySetInnerHTML|innerHTML|document\\.write' demo/frontend/src",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "AF-12",
+      "verifies": "RF-12",
+      "level": "integration",
+      "precondition": null,
+      "steps": [
+        "run backend tests"
+      ],
+      "expected": "all pass, 60 or more",
+      "automated": "yes",
+      "command": "uv run --with pytest pytest demo/backend -q",
+      "status": "pass",
+      "owner_agent": "coding-backend"
+    }
+  ],
+  "spec_rows": [
+    {
+      "id": "SF-1",
+      "verifies": "docs/demo/specs/chat.md, readNdjson",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "Two JSON lines split across three chunks, one split mid-line, yield two objects in order",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-2",
+      "verifies": "docs/demo/specs/chat.md, readNdjson",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "A multi-byte UTF-8 character split across two chunks decodes intact; a final line with no newline is parsed",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-3",
+      "verifies": "docs/demo/specs/chat.md, askStream errors",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "An error event mid-stream throws AkitaError with its code; a stream with no done throws STREAM_ENDED; a 409 JSON detail throws EMPTY_LIBRARY with the server message",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-4",
+      "verifies": "docs/demo/specs/chat.md, splitCitations",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "'A [1]. B [2, 3].' gives ['A ', 1, '. B ', 2, 3, '.']; text with no marker gives [text]",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-5",
+      "verifies": "docs/demo/specs/frontend-shell.md, mockRequest",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "mockRequest returns null for /api/documents, /api/ask, /api/ask/stream, /api/health",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-6",
+      "verifies": "docs/demo/specs/frontend-shell.md, errorFrom",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "{detail:{code,message}} maps to them; a list detail with 422 maps to HTTP_422 / 'Request failed (422)'",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-7",
+      "verifies": "docs/demo/specs/chat.md, askStream success",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "token events call onToken in order; done resolves with answer and sources; a progress event is ignored",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    },
+    {
+      "id": "SF-8",
+      "verifies": "docs/demo/specs/chat.md, askStream network",
+      "level": "unit",
+      "precondition": null,
+      "steps": [],
+      "expected": "fetch that throws gives AkitaError status 0 code NETWORK",
+      "automated": "yes",
+      "command": "bun run --cwd demo/frontend test",
+      "status": "pass",
+      "owner_agent": "coding-frontend"
+    }
+  ],
+  "ml_rows": [],
+  "open_failures": [],
+  "qa_note_2026_11_29": "qa gate 3: 19 pass, 1 blocked (AF-8, no filter evidence). After the qa run the planner recorded filter evidence: student 'quantum' -> 'Showing 1 of 50', admin 'graph' -> 50 to 10 rows (scratchpad e2e/filter-*.png). AF-8 needs a qa re-check to move to pass."
+}

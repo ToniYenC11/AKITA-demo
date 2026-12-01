@@ -1,0 +1,3 @@
+- **Language Model**: hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4
+- **Embedder**: BAAI/bge-small-en-v1.5
+- **Reranker**: BAAI/bge-reranker-base
