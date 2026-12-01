@@ -206,8 +206,8 @@
     },
     {
       "id": "KD-10",
-      "defect": "The arXiv downloader (api_main.py, run_search.sh) is not in the repository; corpus PDFs must be placed under data/ by hand",
-      "why_it_stays": "Captain decides whether to bring it back"
+      "defect": "The arXiv downloader (api_main.py, run_search.sh) is back since the AKITA-demo merge (5205139) and saves PDFs to data/pdf/, which make ingest reads. Its docstring says downloads stream to disk, but run_download writes response.content, so each PDF is buffered in memory.",
+      "why_it_stays": "Works for PDF sizes seen so far; the captain decides when to stream to disk"
     }
   ],
   "ml": {

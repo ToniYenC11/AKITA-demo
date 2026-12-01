@@ -11,7 +11,7 @@ Each answer cites the passages it uses as `[1]`, `[2]`, and so on.
 
 The working app is the demo in `demo/`.
 It has a FastAPI backend, an in-memory vector store, a local Ollama model, and the RAIJIN React frontend.
-The planned AKITA v2 (hybrid search on PostgreSQL and pgvector) lives in `src/akita/` and is not complete.
+The production pipeline (hybrid search on PostgreSQL and pgvector) lives in `akita/` and is in development.
 
 ## What you need
 
@@ -246,21 +246,17 @@ API_PORT=<port_number> ./run_search.sh                 # if your API runs on ano
 
 After a download, run step 5 again to add the new PDFs to the library.
 
-## AKITA v2 (planned)
+## akita/ pipeline (in development)
 
-AKITA v2 replaces the demo store with hybrid dense and keyword search.
-It uses these frameworks:
+The `akita/` package replaces the demo store with hybrid search.
+It uses PostgreSQL with pgvector, dense and full-text retrieval fused by RRF, a cross-encoder reranker, and grounded answers from a local Ollama model.
 
-- Pydantic for strict data models and types.
-- LangChain to orchestrate the pipeline.
-- LlamaIndex to connect custom data sources to language models.
-- pgvector, a PostgreSQL extension that stores and searches vector embeddings.
+To run it:
 
-To set up its database:
-
-1. Install pgvector from [its repository](https://github.com/pgvector/pgvector).
-2. Run `uv sync`.
-3. Run `./scripts/setup.sh` to install the database.
+1. Copy `.env.example` to `.env` and fill it in.
+2. Run `make up` to start PostgreSQL in Docker.
+3. Run `make ingest EXTRA=cpu` to index the PDFs under `data/`.
+4. Run `make test-akita EXTRA=cpu` to run its tests.
 
 The plans and specs are in `docs/plan/` and `docs/specs/`.
 

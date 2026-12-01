@@ -17,10 +17,6 @@ Do not mix them.
    Postgres + pgvector, dense + full-text retrieval, RRF, cross-encoder rerank, grounded generation on Ollama. GraphRAG comes later.
    The plan for it is in `docs/plan/0*.md` and `docs/specs/`.
 
-`src/akita/` and `offline_main.py` are the old v1 stubs.
-The `akita/` package supersedes them.
-Do not build on them.
-
 `api_main.py` + `run_search.sh` are the arXiv downloader (`run_search.sh` calls port 3021 by default).
 The downloader keeps the arXiv limit of one request every 3 seconds.
 Do not run two `run_search.sh` jobs at the same time.
