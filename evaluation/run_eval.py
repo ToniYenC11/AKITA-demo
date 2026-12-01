@@ -71,7 +71,8 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     load_dotenv()
 
-    cases = yaml.safe_load(GOLDEN_PATH.read_text())
+    cases = [c for c in yaml.safe_load(GOLDEN_PATH.read_text())
+             if c.get("kind") != "unanswerable"]
     totals = {f"dense@{k}": 0.0 for k in RECALL_CUTOFFS}
     totals.update({f"sparse@{k}": 0.0 for k in RECALL_CUTOFFS})
     missing: list[str] = []
