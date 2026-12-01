@@ -340,3 +340,346 @@ EFFECT:       The D-8 trigger "Q-1 answered" fired. The D-8 Tier 1 defaults fit 
               C-4 still holds for development: every v1 component must run on Tier 0.
 REVISIT_IF:   A part changes before purchase; or SL-5 measures rerank p95 above 2 s on this CPU (D-5).
 ```
+
+---
+
+Records D-19 to D-26 are captain decisions from 2026-12-01.
+The tech-lead proposed D-22 to D-25 and the wording in D-26; the captain accepted them the same day.
+
+### D-19 — Tier 1 models: the Qwen3 trio in the code
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01). The generator slot stays open to one A/B test (qwen3.5:9b, docs/specs/llm-ab-test.md).
+SUPERSEDES:   D-5 (CPU at every tier), D-6 (fastembed reranker), and the Tier 1 model list in D-8.
+DECISION:     Tier 1 uses the models that akita/ already uses:
+                embedder   Qwen/Qwen3-Embedding-0.6B, 1024 dims, bf16, on the GPU (sentence-transformers)
+                reranker   Qwen/Qwen3-Reranker-0.6B, bf16, on the GPU (sentence-transformers CrossEncoder)
+                generator  qwen3:8b (Q4_K_M GGUF) on Ollama, with think set to false
+              On Tier 0 (CPU dev box) the embedder and the reranker run on the CPU in float32, as the code does now.
+              The challenger qwen3.5:9b replaces qwen3:8b only if it passes the decision rule in docs/specs/llm-ab-test.md.
+OPTIONS:      (a) The code trio. (b) The decisions.md trio: Llama-3.1-8B-Instruct AWQ-INT4 on vLLM, bge-small-en-v1.5 and bge-reranker-base on the CPU (D-5, D-6, D-8).
+CHOSEN:       (a). Retrieval scores are higher: MTEB English v2 retrieval 61.82 for the embedder, and 65.80 after the reranker. In the same table, bge-reranker-v2-m3 scores 57.03.
+              All three models are Apache-2.0, so the Llama licence terms in C-8 no longer apply.
+              No index and no baseline existed (experiments.jsonl was empty), so the change cost no reindex.
+COST:         The vectors are 1024 dims, not 384, so the index is about 2.7 times larger.
+              The reranker is too slow on a CPU (estimate: 30-60 s for 50 pairs), so Tier 1 needs it on the GPU, and the GPU is shared by three models.
+              Ingest needs the GPU to embed at a useful speed.
+              The rerank batch size must come from a measurement. If the CrossEncoder computes LM-head logits at every position, batch 16 costs about 2.7 GiB of activations (estimate). See D-23.
+DOOR:         one-way for the embedder after the SL-2 baseline exists (reindex and new baseline). two-way for the reranker and the generator.
+CLASS:        BUY (pretrained models)
+VERIFIED:     2026-12-01: Hugging Face API (licence, gated, parameter count) and config.json (dimensions, context, KV heads) for all six candidate models.
+              Hugging Face model cards Qwen/Qwen3-Embedding-0.6B and Qwen/Qwen3-Reranker-0.6B (score tables).
+              ollama.com/library/qwen3/tags: qwen3:8b is 5.2 GB, 40K context.
+              Context7 /huggingface/sentence-transformers: CrossEncoder loads Qwen3-Reranker as Qwen3ForCausalLM plus LogitScore.
+              Not measured on the deploy GPU yet.
+REVISIT_IF:   (1) The SL-2 golden set shows nDCG@5 for (a) not above a bge-small-en-v1.5 index on the same questions.
+              (2) The A/B test in docs/specs/llm-ab-test.md picks qwen3.5:9b.
+              (3) Measured peak VRAM on the deploy GPU leaves less than 0.5 GiB free with all three models loaded.
+```
+
+### D-20 — D-18 confirmed: the deploy GPU is the RTX 3060 12 GB; full parts list and OS
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01)
+CONFIRMS:     D-18 (RTX 3060 12 GB). It replaces the D-18 RAM and storage lines with the exact parts, and it answers Q-5.
+DECISION:     The deploy server has these parts:
+                CPU:         AMD Ryzen 5 5600 (6 cores, 12 threads, no integrated graphics)
+                GPU:         NVIDIA GeForce RTX 3060 12 GB (GDDR6, 192-bit)
+                Motherboard: B550M DS3H
+                RAM:         Kingston Fury 2 x 16 GB DDR4-3200
+                Storage:     Kingston NV3 PCIe 4.0 NVMe (capacity not given)
+                PSU:         MSI MAG A650GL 650 W 80+ Gold
+                OS:          Ubuntu 26.04 LTS Server, headless (this answers Q-5)
+              It stays Tier 1 in 06-architecture.md. The D-19 VRAM budget applies without change.
+OPTIONS:      None. This records the actual parts.
+CHOSEN:       The parts list above.
+COST:         The RTX 3060 has 360 GB/s of memory bandwidth. LLM decode speed is limited by that number (estimates in D-23 and D-24).
+              The 650 W PSU is above NVIDIA's 550 W required system power for the RTX 3060. Power is not a constraint.
+              The RAM and storage brands differ from D-18. The PHP cost in D-18 may be out of date. No new price was given.
+DOOR:         one-way after purchase
+CLASS:        BUY (hardware)
+VERIFIED:     2026-12-01: the captain's parts list (relayed by the coordinator session).
+              nvidia.com RTX 3060 family page, RTX 3060 column: 12 GB GDDR6, 170 W graphics card power, 550 W required system power (footnote: based on an Intel Core i9-10900K PC).
+              Memory bandwidth 360 GB/s (192-bit x 15 Gbps), from the Gigabyte GV-N3060 product page and PC Gamer's RTX 3060 12 GB review.
+              Not measured on the hardware.
+EFFECT:       Q-5 is answered: headless Ubuntu 26.04 LTS Server (captain, 2026-12-01). Driver and Secure Boot setup are in D-25.
+              The NV3 capacity is still unknown. The captain reads it on the server (commands in the tech-lead report of 2026-12-01: lsblk, nvme list, smartctl).
+REVISIT_IF:   A part changes.
+```
+
+### D-21 — Tier 0 dev LLM: qwen3:4b-instruct on Ollama
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01). This answers Q-10. The captain confirmed the tag qwen3:4b-instruct on 2026-12-01.
+DECISION:     The CPU dev box (Tier 0) generates with the Ollama tag qwen3:4b-instruct.
+              On ollama.com this tag has the same digest (0edcdef34593) as qwen3:4b-instruct-2507-q4_K_M: Qwen3-4B-Instruct-2507, Q4_K_M, 2.5 GB, 256K context.
+              Set GENERATION_MODEL_ID to the full tag qwen3:4b-instruct-2507-q4_K_M on the dev box. The short tag is an alias that Ollama can move to a new build; the full tag names one build.
+OPTIONS:      (a) qwen3:4b. (b) qwen3:4b-instruct. (c) llama3.2:3b (the demo's model). (d) qwen3:8b (too large for 7 GB RAM with the other models).
+CHOSEN:       (b). It is the same family as the Tier 1 model, and its model card says it "supports only non-thinking mode", so no thinking text reaches the answer.
+              (a) was rejected: qwen3:4b has the same digest (359d7dd4bcda) as qwen3:4b-thinking-2507-q4_K_M. That model "supports only thinking mode", and its template opens <think> by itself, so the output can hold only a closing </think>. akita/generation.py removes only a full <think>...</think> pair.
+COST:         The dev answers come from a 4B model, so their quality says nothing about Tier 1. Retrieval metrics do not depend on the LLM.
+              RAM: on the 7 GB dev box, both Qwen 0.6B models in float32 (about 2.4 GB each) plus the 2.5 GB LLM plus its KV cache are more than 7 GB (estimate). Run ingest with Ollama stopped. At query time, use a smaller num_ctx on Tier 0 (for example 4096 with max_context_tokens 2048).
+DOOR:         two-way
+CLASS:        BUY (pretrained model)
+VERIFIED:     2026-12-01: ollama.com/library/qwen3/tags lists qwen3:4b-instruct, qwen3:4b-instruct-2507-q4_K_M, qwen3:4b-instruct-2507-q8_0, and qwen3:4b-instruct-2507-fp16. Digests compared on that page.
+              Hugging Face READMEs of Qwen/Qwen3-4B-Thinking-2507 and Qwen/Qwen3-4B-Instruct-2507.
+REVISIT_IF:   The dev box process is killed for memory during a query.
+```
+
+### D-22 — Ollama is the LLM engine on every tier
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01). Proposed by the tech-lead at the captain's request.
+SUPERSEDES:   D-7 (one ChatOpenAI client, vLLM on GPU tiers), if accepted.
+DECISION:     Tier 0, Tier 1, and the A/B test all serve the LLM with Ollama, through its native /api/chat endpoint with streaming.
+              Ollama server settings on Tier 1: OLLAMA_NUM_PARALLEL=1, OLLAMA_FLASH_ATTENTION=1, OLLAMA_KV_CACHE_TYPE=q8_0, OLLAMA_KEEP_ALIVE=-1, OLLAMA_MAX_LOADED_MODELS=1.
+              This record depends on the D-23 parameters. With the current code values, the queue argument in (1) fails at the slow end of the estimates.
+OPTIONS:      (a) Ollama. (b) vLLM with Qwen/Qwen3-8B-AWQ and an OpenAI-compatible client.
+CHOSEN:       (a). The deciding factors:
+              1. Load. success_v1 and A-14 need one named person. Q-7 assumes 1-3 users at once.
+                 D-23 sizes its parameters so that, with one request at a time, the third of 3 users who ask at the same time gets the full answer in about 49 s at the slow end (design budget 50 s, plus a 10 s margin to the one-minute limit).
+                 One answer for one user takes about 16.6 s at the slow end, and the LLM part takes about 14.3 s.
+                 With the current code values (8000 context tokens, fuse_k 50, no answer cap), the same case is about 55-60 s, and a long answer passes one minute. The argument holds only with D-23.
+                 vLLM's continuous batching would shorten that queue. But the 3060 decode is limited by memory bandwidth, so 3 streams in one batch still share 360 GB/s. Each user then sees a slower stream, not a much earlier finish [Likely].
+              2. One shared card. The embedder and the reranker run in the akita process on the same 12 GB. vLLM reserves a fixed fraction of total card memory at start, so the start order decides whether it runs out of memory (old plan E3). Ollama allocates only what the model needs.
+              3. One engine on all tiers. The dev box (Qwen3 4B, CPU) and the A/B server already use Ollama. C-4 asks for a tier change by config only.
+              4. The code is ready. demo/backend/answer.py and akita/generation.py call Ollama /api/chat. The demo streams Ollama's NDJSON lines through to its own NDJSON events (token, done, error), and demo/frontend/app.js reads those events. A change of engine would touch only the chat_stream function, so the door stays two-way.
+              5. Ollama's format field takes a JSON schema, which the stage 2 extractor needs (D-10).
+COST:         No continuous batching. Above 3 users at once, the third-user case passes one minute. The D-23 timeout then stops the request with an error, so the user does not wait longer.
+              Prefill is probably slower than vLLM with Marlin AWQ kernels (not measured).
+              D-1 (LangChain) and D-7 assumed ChatOpenAI. If LangChain stays, use its Ollama chat model, or keep the direct httpx call that the code uses (KD-8 stays open until the captain decides D-1).
+DOOR:         two-way (one function talks to the engine)
+CLASS:        BUY (engine)
+VERIFIED:     2026-12-01 Context7 /ollama/ollama: OLLAMA_NUM_PARALLEL default 1 (envconfig/config.go); OLLAMA_KV_CACHE_TYPE q8_0 uses about half the memory of f16 (docs/faq.mdx); flash attention turns on by default where the hardware supports it; /api/chat format takes a JSON schema; systemd overrides through systemctl edit ollama.
+              Read demo/backend/answer.py, demo/backend/app.py, and demo/frontend/app.js (readNdjson).
+              Answer times are estimates from D-23, not measurements.
+REVISIT_IF:   (1) More than 3 users at once is measured or planned (Q-7).
+              (2) SL-5 measures the third-of-3-users case above 50 s with the D-23 parameters.
+              (3) A model that the project needs has no Ollama build.
+```
+
+### D-23 — Query parameters at their maximum for the RTX 3060 (quality first, inside hard limits)
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01). Proposed by the tech-lead after the captain asked for the maximum parameters that give the most performant system.
+              All speed numbers are estimates until SL-5 measures them. The formulas below recompute every value from the measurements.
+GOAL:         "Most performant" means the best answer quality that the hard limits allow:
+                more relevant passages reach the reranker, more complete passages reach the prompt, and answers are not cut off.
+              Speed is a constraint, not the goal. Every speed lever that costs no quality is used, so the time budget goes to quality.
+CONSTRAINTS:  C1  The third of 3 users who ask at the same time gets the full answer in under 60 s, at the SLOW end of every estimate.
+                  Safety margin: 10 s, so the design budget is 50 s.
+                  The margin covers what the slow-end estimates do not: HTTP and Python overhead, 3 users that compete for the same SQL and GPU,
+                  error in the token estimate of context.py, and lower GPU clocks when the card is hot. 10 s is one sixth of the limit.
+              C2  Peak VRAM (Ollama runner, qwen3:8b weights, KV cache at num_ctx, compute buffers, embedder, reranker at the chosen batch, two CUDA contexts)
+                  leaves at least 1.0 GiB free of the usable card memory.
+              C3  Time to first answer token for one user is at most 7 s at the slow end.
+                  Reason: the answer stream starts before the 10 s point where a user stops attending to a wait, with 3 s to spare.
+              Not a constraint: speed beyond C1 and C3. Time below the limits goes to quality.
+MODEL:        Symbols. Slow-end estimate first, then the central estimate in brackets.
+                P   prefill speed, tokens per second ................ 1200 [1600]  (assumed for 8B Q4_K_M on the 3060) [Guessing]
+                D   decode speed, tokens per second ................. 40 [45]      (360 GB/s / 5.2 GB = 69 ceiling)
+                R   rerank time per pair, s ......................... 0.067 [0.048] (pairs of about 450 tokens, batch 4)
+                F   embed + two SQL queries + context SQL, s ........ 0.3 [0.2]
+                O   prompt tokens that are not passages ............. 300          (system prompt, labels, question)
+                k   real tokens / tokens estimated by context.py .... 1.15 [1.10]  (CHARS_PER_TOKEN 3.5 is an estimate)
+                n   users who ask at the same time .................. 3
+              Time for one user's request, with no queue:
+                TTFT  = F + R x fuse_k + (k x max_context_tokens + O) / P
+                Total = TTFT + num_predict / D
+              Worst case for C1 (all GPU work of the 3 users runs one after another; in reality the rerank of user 2 overlaps the decode of user 1, so this is pessimistic):
+                T3 = F + n x (R x fuse_k + (k x max_context_tokens + O) / P + num_predict / D)
+FORMULAS:     Recompute in this order after SL-5. Use the 5th percentile of P and D and the 95th percentile of R, F, and O.
+                1. U = (60 - 10 - F) / n                                  time per user in the queue
+                2. Btt = 7 - F                                             rerank + prefill time allowed by C3
+                3. num_predict = floor(D x (U - Btt))                      the decode time that C1 leaves after C3
+                   If this is less than the measured p95 answer length A95, lower the C3 target until num_predict >= A95 x 1.1.
+                4. Choose fuse_k (default 30, see TRADE-OFFS).
+                5. max_context_tokens = floor(((Btt - R x fuse_k) x P - O) / k)
+                6. num_ctx = ceil((max_context_tokens + 2048) / 256) x 256   (the QueryConfig check needs max_context_tokens + 2048)
+                7. KV GiB = num_ctx x 0.1406 / 1024 at f16 (0.0703 at q8_0)  (Qwen3-8B: 36 layers x 8 KV heads x 128 dims x 2 x 2 bytes)
+                8. rerank batch = floor((Vusable - 1.0 - Vfixed - KV) / a)
+                   Vfixed = Ollama context 0.3 + weights 4.84 + compute 0.6 + akita context 0.4 + embedder 1.21 + reranker weights 1.11 = 8.46 GiB [estimate]
+                   a = peak rerank activation per pair, from torch.cuda.max_memory_allocated() at two batch sizes (the slope).
+                   Worst case a = 880 tokens x 151,669 vocab x 2 bytes = 0.249 GiB, if the CrossEncoder computes LM-head logits at every position.
+                   Vusable = total card memory minus the memory in use with nothing loaded. Estimate: 11.7 GiB.
+                9. If the batch from step 8 is less than 2, use OLLAMA_KV_CACHE_TYPE=q8_0 and repeat step 8.
+TRADE-OFFS:   The three quality parameters buy different amounts per second at the slow end:
+                1 s of decode   = 40 answer tokens       (num_predict)
+                1 s of rerank   = 15 more candidate pairs (fuse_k)
+                1 s of prefill  = about 1040 passage tokens (1200 / k; max_context_tokens)
+              C3 fixes the sum of rerank and prefill time at 6.7 s. C1 then gives the rest to decode. So the only open choice is rerank against prefill.
+                fuse_k 30: rerank 2.0 s, prefill 4.7 s, max_context_tokens 4600, 920 tokens per passage
+                fuse_k 40: rerank 2.7 s, prefill 4.0 s, max_context_tokens 3900, 780 tokens per passage
+                fuse_k 50: rerank 3.4 s, prefill 3.4 s, max_context_tokens 3200, 640 tokens per passage
+              Choice: fuse_k 30.
+                The project's retrieval guardrail is recall@30 (PROJECT.json ml.metric_guardrails), so the reranker sees exactly the set that the eval measures.
+                Candidates 31-50 in RRF order rarely reach the top 5 after reranking [Likely]. The 20 extra pairs cost 1.3 s, which is about 1400 passage tokens, or 30 percent of the context.
+                More complete passages help the groundedness judgement (A-10) directly.
+              If C3 were 10 s instead of 7 s: max_context_tokens about 7700, but num_predict falls to about 270, and answers get cut off more often.
+              The 7 s choice keeps a cap of about 1.5 times a concise cited answer, and the first token stays under 10 s.
+              Rule after SL-5: set num_predict from the measured answer lengths first (step 3), then give all remaining C3 time to context (step 5).
+DECISION:     Start values from the slow-end estimates. Arithmetic: U = (50 - 0.3) / 3 = 16.57 s; Btt = 6.7 s.
+                parameter            code now   start value   arithmetic or reason
+                retrieve_k           50         100           SQL on fewer than 100k chunks costs tens of ms more [Estimate]. Deeper lists give RRF more overlap. No quality cost
+                ef_search            100        200           Must be at least retrieve_k, or HNSW returns fewer rows (retrieval.py comment)
+                fuse_k               30 (was 50) 30           TRADE-OFFS. R x 30 = 2.0 s
+                rerank batch         16         4             Step 8: 11.7 - 1.0 - 8.46 - 0.91 (KV f16) = 1.33 GiB; 1.33 / 0.249 = 5.3, so 4. Batch changes speed, not quality. Use 16 or more if the measured a is small
+                MAX_PAIR_LENGTH      1024       1024          The longest pair is about 880 tokens (512 chunk + 1000-character question + template), so 1024 never cuts text. A larger value adds nothing
+                context_k            5          5             The maximum that keeps at least about 700 tokens per passage is floor(4600 / 700) = 6. 5 keeps 920 tokens per passage and matches A-9
+                max_context_tokens   8000       4600          Step 5: ((6.7 - 2.0) x 1200 - 300) / 1.15 = 4633
+                num_ctx              10240      6656          Step 6: ceil(6648 / 256) x 256
+                num_predict          none       384           Step 3: 40 x (16.57 - 6.7) = 394, rounded down
+                expand_to_parent     True       True          Complete sections are the quality goal. context.py cuts a section to the budget
+                KV cache type        f16        f16           0.91 GiB at 6656 fits C2. q8_0 is the lever only if step 8 gives a batch under 2
+                REQUEST_TIMEOUT      180 s      55 s read     See TIMEOUT
+              Check at the slow end:
+                TTFT  = 0.3 + 2.0 + (1.15 x 4600 + 300) / 1200 = 0.3 + 2.0 + 4.66 = 6.96 s  (C3: at most 7 s)
+                Total = 6.96 + 384 / 40 = 16.6 s
+                T3    = 0.3 + 3 x (2.0 + 4.66 + 9.6) = 49.1 s  (C1: at most 50 s, plus the 10 s margin)
+                VRAM  = 8.46 + 0.91 + 4 x 0.249 = 10.37 GiB of 11.7; 1.33 GiB free  (C2: at least 1.0)
+              Values with the central estimates (P 1600, D 45, R 0.048, F 0.2, k 1.10), for comparison only:
+                num_predict 440, fuse_k 30, max_context_tokens 7500, num_ctx 9728, KV f16 1.34 GiB, rerank batch 3 (or 6 with q8_0)
+                TTFT 7.0 s, total 16.8 s, T3 about 49.9 s.
+              Do not use the central values before SL-5 confirms them.
+TIMEOUT:      httpx timeouts apply per operation (connect, read, write, pool). They are not a total deadline (Context7 /encode/httpx).
+              Ollama sends no bytes while a request waits in its queue, so a read timeout of 55 s covers the queue wait and the time to the first token.
+              In a stream, each new chunk resets the read timer. So the query API must also stop the stream at 58 s after the request arrives,
+              and send an error event. With these two limits, no user waits a full minute.
+FREE LEVERS:  These cost no answer quality. Use all of them.
+                OLLAMA_FLASH_ATTENTION=1 ........ exact attention, less memory, faster prefill on long prompts
+                OLLAMA_KEEP_ALIVE=-1 ............ the model never unloads, so no request pays the 3-5 s load
+                warm-up at service start ........ one request with a full-length prompt, so the first user does not pay for buffer allocation
+                OLLAMA_NUM_PARALLEL=1 ........... one request gets the whole GPU, so each answer is as fast as possible
+                prompt prefix cache ............. Ollama keeps the KV cache of the previous prompt and reuses the matching start [Likely].
+                                                  Keep SYSTEM_PROMPT first and byte-identical. It saves the prefill of about 150-250 tokens per request
+                reranker in bf16 with SDPA ...... already in the code
+                LM-head logits at the last position only ... if SL-5 shows the CrossEncoder computes all positions, compute only the last.
+                                                  It is the same score, with less time and less memory, and it allows a larger batch
+                rerank pairs sorted by length ... less padding per batch [check whether sentence-transformers already sorts]
+                rerank of one user during the decode of another ... rerank is compute-bound and decode is memory-bound, so they overlap on the GPU [Guessing].
+                                                  The API runs rerank in its thread pool. C1 does not count this gain, so it adds margin
+                nvidia-smi -pm 1 ................ the GPU does not sleep between requests
+              Not worth the code: pre-tokenizing passages. context.py estimates tokens from characters in microseconds.
+LEVERS THAT COST QUALITY:
+                fuse_k, max_context_tokens, context_k, num_predict ... the trade-offs above
+                OLLAMA_KV_CACHE_TYPE=q8_0 ....... halves the KV cache. Ollama's FAQ says the quality loss is usually not noticeable, but it is not zero.
+                                                  Use it only when C2 fails with f16
+                think true ...................... reasoning may help, but it costs 200-1000 decode tokens (5-25 s). It stays false
+OPTIONS:      (a) Maximise quality under C1-C3 with the formulas above. (b) The earlier fixed values (4000 tokens, fuse_k 30, num_predict 400).
+CHOSEN:       (a). It gives 15 percent more context than (b) at the same limits, and the captain can recompute it from measurements without the tech-lead.
+COST:         Everything rests on P, D, R, and k, which nobody has measured. If the slow-end values are still optimistic, C1 fails, and the 58 s deadline stops the third user with an error instead.
+              Each passage gets about 920 tokens instead of about 1600 in the code now, so parent sections get cut more often.
+              The 384-token cap can cut off a long answer. The run records done_reason "length" for that case.
+DOOR:         two-way (config values)
+CLASS:        HAND
+VERIFIED:     2026-12-01: akita/query.py defaults read (retrieve_k 50, fuse_k 50, context_k 5, max_context_tokens 8000, num_ctx 10240, PROMPT_AND_ANSWER_TOKENS 2048).
+              akita/context.py: CHARS_PER_TOKEN = 3.5. akita/retrieval.py: HNSW_EF_SEARCH = 100. akita/reranking.py: MAX_PAIR_LENGTH 1024, RERANK_BATCH_SIZE 16.
+              akita/generation.py: REQUEST_TIMEOUT 180 and no num_predict.
+              Context7 /encode/httpx: per-operation timeouts. Context7 /ollama/ollama: flash attention, KV cache types, NUM_PARALLEL default 1.
+              GPU bandwidth and memory from D-20. Speed numbers are estimates, not measurements.
+MEASURE:      In SL-5 on the RTX 3060, for 20 golden questions, one user and then 3 users at the same time:
+                P from Ollama prompt_eval_count / prompt_eval_duration
+                D from eval_count / eval_duration
+                R from the rerank time divided by the pair count, at the chosen batch
+                F from the time of embed, both SQL queries, and context assembly
+                O and k from prompt_eval_count compared with the max_context_tokens budget that context.py used
+                A95 from eval_count with no cap
+                a from torch.cuda.max_memory_allocated() after one rerank at batch 4 and at batch 8
+                Vusable from nvidia-smi with nothing loaded
+                TTFT, total, and T3 at the start values, to check the model against reality
+              Then run FORMULAS 1-9 and write the new values into this record's successor.
+REVISIT_IF:   A measured P, D, R, k, or a differs from its slow-end value by more than 20 percent; or the measured T3 at the start values is above 50 s.
+```
+
+### D-24 — Stage 2 extraction: qwen3:14b on the deploy server only, one night at a time
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01). The captain rejected full rebuilds on ASTI: ASTI is for the LLM A/B test only (docs/specs/llm-ab-test.md).
+              The G-0 probe still decides the extraction quality (D-10, D-11).
+AMENDS:       D-11 (offline, largest hardware). The deploy server is the only place for the offline batch.
+CONTEXT:      Q-9 answered by the captain on 2026-12-01: the corpus is under 200 papers now and is expected to grow to 500. The field is not given.
+DECISION:     1. The extractor is qwen3:14b (Q4_K_M, 9.3 GB) on Ollama, with think false, temperature 0, and the format field set to the extraction JSON schema.
+                 Every run of the extractor uses the same model digest, so all rows in the graph come from one extractor.
+              2. Initial build (under 200 papers): on the deploy server, over 2-3 nights or one weekend.
+              3. Growth to 500 papers: incremental. Each night, the batch extracts only the papers that have no extraction rows for the current extractor version.
+                 The akita API and the serving model stop during the batch window, so the 14B model has the whole card.
+                 The batch writes its result per paper in one transaction, so a stop costs at most one paper, and the next night continues.
+              4. Full rebuild (when the extractor model, prompt, or schema changes): on the deploy server, with the same incremental batch.
+                 The new extractor version makes every paper "not yet extracted", so the nightly batch rebuilds the graph over several nights.
+                 Retrieval keeps the old extractor version's rows until the new version covers every paper, then switches in one step.
+OPTIONS:      (a) Deploy server, incremental, plus rebuilds on ASTI. (b) Deploy server only, rebuilds there too. (c) ASTI for everything. (d) A hosted API (Q-11).
+CHOSEN:       (b). The captain wants ASTI for the A/B test only. Incremental work at 500 papers fits the deploy server, and a rebuild reuses the same batch with no export or import code.
+              Estimates on the RTX 3060 (decode 22-30 tokens per second; about 700 input and 250 output tokens per chunk; 30 chunks per paper):
+                9-12 s per chunk, so 4.5-6 min per paper with one stream.
+                One 6-hour night: about 60-80 papers.
+                Initial build of 200 papers: about 15-20 h.
+                Growth from 200 to 500 papers: 300 papers, about 4-5 nights in total, spread over the growth.
+                Full rebuild of 500 papers: about 37-50 h, that is 6-8 nights, or a long weekend with the demo offline.
+              VRAM on the deploy server (estimate): weights 8.7 GiB + KV at 4096 tokens 0.63 GiB + compute 0.6 GiB + CUDA context 0.3 GiB = about 10.2 GiB of about 11.7 GiB usable.
+              RAM: 32 GB holds the 9.3 GB file in the page cache, PostgreSQL, and the batch process with more than 15 GB free.
+              Power: the RTX 3060 is rated 170 W. The system draws about 250-300 W under the batch (estimate), under half of the 650 W PSU.
+COST:         The demo is offline during each night window.
+              A full rebuild at 500 papers takes 6-8 nights. Until it finishes, the graph branch serves the old extractor version.
+              Retrieval must filter graph rows by extractor version. That is a schema requirement for the graph tables.
+              Thinking left on would multiply every time by 3-5.
+              Thermals: log the core temperature and the throttle reasons (nvidia-smi --query-gpu=temperature.gpu,power.draw,clocks_throttle_reasons.active --format=csv -l 30). A lower power limit (nvidia-smi -pl) is optional, for heat or fan noise only.
+DOOR:         two-way
+CLASS:        HAND (the batch job), BUY (the model)
+VERIFIED:     2026-12-01: ollama.com/library/qwen3/tags (qwen3:14b 9.3 GB, 40K). KV per token from D-8 (config.json, 2026-09-27). NVIDIA RTX 3060 page (170 W, 550 W). Bandwidth from D-20.
+REVISIT_IF:   G-0 precision with qwen3:14b is under 0.80; the measured time per chunk on the RTX 3060 is above 15 s; the corpus target passes 500 papers; a full rebuild takes more than 10 nights; or the nightly backlog grows for 7 nights in a row.
+```
+
+### D-25 — Deploy host setup on headless Ubuntu 26.04 LTS Server
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01), with the Secure Boot recommendation in item 7.
+DECISION:     1. Driver: install the server driver with ubuntu-drivers install --gpgpu, then check the package with dpkg -l | grep nvidia, and install the matching nvidia-utils-<version>-server for nvidia-smi.
+                 Do not install a system CUDA toolkit. The torch cu126 wheels and Ollama bring their own CUDA runtime and need only the driver.
+              2. Ollama: native install with its systemd unit ollama.service. Settings from D-22 go in systemctl edit ollama. It listens on 127.0.0.1 only.
+              3. PostgreSQL: Docker with the existing docker-compose.yml. It needs no GPU, so the NVIDIA Container Toolkit is not needed.
+                 Two compose changes are needed (captain's edit): restart: unless-stopped, and bind the port as 127.0.0.1:${POSTGRES_PORT}:5432. Docker port rules go around ufw, so the current binding opens PostgreSQL to the LAN.
+              4. akita API: a systemd unit that runs uvicorn through uv with --extra gpu, as a non-root user, with EnvironmentFile pointing at .env, After= and Wants= on ollama.service and docker.service, and Restart=on-failure.
+              5. GPU persistence: nvidia-smi -pm 1 at boot (or the nvidia-persistenced service from the driver), so the first query does not wait for the GPU to wake.
+                 A power limit (nvidia-smi -pl) is optional, for heat or noise only. It needs its own boot unit, because it does not survive a reboot.
+              6. Remote access: SSH with keys only, ufw allows SSH from the LAN only. The outsider demo uses the tunnel from D-17. Ollama port 11434 and PostgreSQL port 5432 are never exposed.
+              7. Secure Boot stays ON. The driver comes only from ubuntu-drivers, which installs the signed prebuilt modules (linux-modules-nvidia-<branch>-server-<flavour>). Do not install nvidia-dkms packages, do not use --include-dkms, and do not use the NVIDIA .run installer.
+                 Before the install, run sudo ubuntu-drivers list --gpgpu and pick the newest -server branch it lists for the RTX 3060 (the -server-open variant is also correct for Ampere [Likely]).
+                 After the install, check: mokutil --sb-state shows "SecureBoot enabled"; apt-cache policy linux-modules-nvidia-<branch>-server-$(uname -r) shows an installed version; nvidia-smi shows the card.
+OPTIONS:      (a) Headless server as above. (b) Ubuntu Desktop. (c) Ollama in Docker with the NVIDIA Container Toolkit.
+CHOSEN:       (a). No display server means no desktop process holds VRAM. The Ryzen 5 5600 has no integrated graphics, so a desktop session would use the RTX 3060.
+              (c) adds a toolkit and a second GPU path for no gain, because the native install already has a systemd unit.
+COST:         The first driver install and the BIOS setup need a monitor and a keyboard once.
+              Secure Boot (item 7): the signed prebuilt modules work with Secure Boot and need no key enrolment, and kernel updates bring matching modules through apt. So Secure Boot adds no maintenance on the stock Ubuntu kernel, and it blocks unsigned kernel modules and boot-level malware.
+              The cost appears only if a DKMS driver is ever needed (a custom kernel, or a branch with no prebuilt module for the 26.04 kernel). DKMS modules are not signed with Canonical's key, so the first boot then asks for a key enrolment at the console. On a headless server that needs a monitor again. If that happens, enrol the key once at the console. Do not turn Secure Boot off.
+              Which -server branches Ubuntu 26.04 offers for the RTX 3060 is not checked. ubuntu-drivers list --gpgpu on the server answers it.
+DOOR:         two-way
+CLASS:        HAND
+VERIFIED:     2026-12-01: Ubuntu Server documentation "NVIDIA drivers installation" (ubuntu-drivers list --gpgpu, install --gpgpu; ubuntu-drivers installs "only the pre-built, signed drivers which are known to work with Secure Boot"; DKMS drivers "are not signed with Canonical's key and thus do not support secure boot"). The page names no Ubuntu release and no branch above 550. Context7 /ollama/ollama docs/linux.mdx and docs/faq.mdx (systemctl edit ollama). Read docker-compose.yml (no restart policy; ports bound on all interfaces).
+REVISIT_IF:   The driver package that ubuntu-drivers picks is not a -server package; or Postgres is reachable from another LAN host.
+```
+
+### D-26 — One fixed refusal sentence, in the prompt and in the code
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-01), including the exact wording below.
+DECISION:     1. One sentence is the refusal text for every path:
+                   The library does not contain an answer to this question.
+              2. akita/generation.py holds it once, in NOT_FOUND_TEXT. The no-context path (not_found) returns it.
+              3. SYSTEM_PROMPT uses the same constant. The rule "If the passages do not contain the answer, say so plainly and stop" is replaced with:
+                   If the passages do not contain the answer, reply with exactly this sentence and nothing else: <NOT_FOUND_TEXT>
+                 Build the prompt from the constant, so the two texts can never differ.
+              4. A refusal has no citation labels and no Sources list.
+              5. A-11 passes as written: at least 4 of 5 unanswerable questions return a text equal to NOT_FOUND_TEXT after strip().
+OPTIONS:      (a) The demo's sentence (demo/backend/answer.py SYSTEM rule 4). (b) akita's current NOT_FOUND_TEXT: "I could not find anything in the indexed documents that addresses this question." (c) A new sentence.
+CHOSEN:       (a). It was already used in the demo prompt, so the captain has seen the model follow it.
+              It is one short declarative sentence with no first person, no hedge, and no quote marks, so a small model can copy it exactly.
+              It names the corpus as "the library", which is the word the demo interface uses.
+              (b) is longer and in the first person, and the current prompt does not ask the model to copy it, so A-11 cannot pass with it.
+COST:         Exact match is strict. If the model adds a citation, quote marks, or a second sentence, the answer does not count as a refusal. A-11 allows one such miss in 5.
+              "Library" is a product word. If the interface later calls the corpus something else, the sentence and A-11 change together.
+              The code change (NOT_FOUND_TEXT and SYSTEM_PROMPT) is the captain's to write (C-2).
+DOOR:         two-way
+CLASS:        HAND
+VERIFIED:     2026-12-01: read demo/backend/answer.py (SYSTEM rule 4: reply exactly "The library does not contain an answer to this question."), akita/generation.py (NOT_FOUND_TEXT and SYSTEM_PROMPT), and QA row A-11 in docs/qa/test-plan.json.
+REVISIT_IF:   The A/B run or A-11 shows fewer than 4 of 5 exact refusals for the chosen model.
+```
