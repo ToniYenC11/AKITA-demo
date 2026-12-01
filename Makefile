@@ -11,6 +11,8 @@ ARGS ?=
 up:
 	docker compose up -d
 	@docker compose exec postgres pg_isready -U $(POSTGRES_USER)
+	@docker compose exec postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -tAc "SELECT 1 FROM pg_database WHERE datname='$(POSTGRES_TEST_DB)'" | grep -q 1 \
+		|| docker compose exec postgres createdb -U $(POSTGRES_USER) $(POSTGRES_TEST_DB)
 
 down:
 	docker compose down
