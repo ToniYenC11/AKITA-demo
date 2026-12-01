@@ -5,3 +5,4 @@ data/*.pdf
 __pycache__/
 *.egg-info/
 .vscode
+docs/diagrams/

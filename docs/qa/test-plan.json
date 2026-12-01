@@ -1,0 +1,825 @@
+{
+  "_readme": [
+    "QA rows for AKITA. source_of_truth.qa_rows points here.",
+    "ACCEPTANCE rows (A-*) derive from docs/plan/00-requirements.md. SPEC rows (S-*) derive from docs/specs/*.md.",
+    "Row IDs are permanent. Never renumber. Never edit a row to hide a failure.",
+    "tech-lead owns row text. qa owns status. The captain writes the code and the tests.",
+    "Test database: akita_test (Q-16). Tests never call arXiv, Semantic Scholar, or a real LLM engine unless the row says manual."
+  ],
+  "coverage_check": {
+    "_note": "Run 2026-09-27. Every v1 requirement has at least one A-* row. v2 rows exist but stay blocked until promotion.",
+    "rows": [
+      {
+        "requirement": "R-ING-1",
+        "priority": "v1",
+        "a_rows": [
+          "A-1",
+          "A-2",
+          "A-3",
+          "A-4"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-RET-1",
+        "priority": "v1",
+        "a_rows": [
+          "A-5",
+          "A-6",
+          "A-7",
+          "A-8"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-GEN-1",
+        "priority": "v1",
+        "a_rows": [
+          "A-9",
+          "A-10",
+          "A-11"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-EVAL-1",
+        "priority": "v1",
+        "a_rows": [
+          "A-12",
+          "A-13"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-API-1",
+        "priority": "v1",
+        "a_rows": [
+          "A-14",
+          "A-15"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-GRAPH-1",
+        "priority": "v2",
+        "a_rows": [
+          "A-16",
+          "A-17",
+          "A-18"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-GRAPH-2",
+        "priority": "v2",
+        "a_rows": [
+          "A-19"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-REC-1",
+        "priority": "v2",
+        "a_rows": [
+          "A-20"
+        ],
+        "covered": true
+      },
+      {
+        "requirement": "R-GRAPH-3",
+        "priority": "v2",
+        "a_rows": [
+          "A-21"
+        ],
+        "covered": true
+      }
+    ]
+  },
+  "acceptance_rows": [
+    {
+      "id": "A-1",
+      "verifies": "R-ING-1 (a)",
+      "level": "system",
+      "precondition": "N PDFs in data/pdf/, empty akita database with schema applied",
+      "steps": [
+        "uv run python offline_main.py",
+        "SELECT count(DISTINCT arxiv_id) FROM chunks"
+      ],
+      "expected": "The count equals N minus the PDFs named in the run report's failed list",
+      "automated": "no",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-2",
+      "verifies": "R-ING-1 (b)",
+      "level": "system",
+      "precondition": "A-1 done",
+      "steps": [
+        "SELECT count(*) FROM chunks",
+        "uv run python offline_main.py",
+        "SELECT count(*) FROM chunks"
+      ],
+      "expected": "Both counts are equal, and the second run reports 0 chunks written",
+      "automated": "no",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-3",
+      "verifies": "R-ING-1 (c)",
+      "level": "system",
+      "precondition": "A-1 done",
+      "steps": [
+        "SELECT count(*) FROM chunks WHERE paper_title = ''"
+      ],
+      "expected": "0",
+      "automated": "no",
+      "command": "psql -d akita -Atc \"SELECT count(*) FROM chunks WHERE paper_title = ''\"",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-4",
+      "verifies": "R-ING-1 (d, e)",
+      "level": "system",
+      "precondition": "A-1 done",
+      "steps": [
+        "Read the run report's oversize count",
+        "Print 5 random chunks with ORDER BY random() LIMIT 5",
+        "A person reads each chunk alone"
+      ],
+      "expected": "Oversize count is 0, and all 5 chunks are readable without their neighbours",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-5",
+      "verifies": "R-RET-1 (a)",
+      "level": "system",
+      "precondition": "Golden set complete (A-12), corpus ingested",
+      "steps": [
+        "uv run python eval/run_eval.py"
+      ],
+      "expected": "hybrid recall@30 >= max(dense recall@30, lexical recall@30) - 0.02",
+      "automated": "yes",
+      "command": "uv run python eval/run_eval.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-6",
+      "verifies": "R-RET-1 (b)",
+      "level": "system",
+      "precondition": "Golden set has at least 10 exact_term questions",
+      "steps": [
+        "uv run python eval/run_eval.py",
+        "Read the exact-term section of the report"
+      ],
+      "expected": "Every exact_term question has a yes/no line for 'lexical top 50 contains a relevant chunk'",
+      "automated": "yes",
+      "command": "uv run python eval/run_eval.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-7",
+      "verifies": "R-RET-1 (c)",
+      "level": "integration",
+      "precondition": "Real corpus ingested",
+      "steps": [
+        "Pick a question of at least 15 words that shares no complete word set with any chunk, for example: 'Which of the papers in this collection propose a practical way to reduce the memory cost of attention for very long input sequences on small GPUs'",
+        "Run the lexical CTE alone and confirm 0 rows",
+        "Call HybridRetriever(mode='hybrid').invoke(question)"
+      ],
+      "expected": "The lexical branch returns 0 rows, and the hybrid result is non-empty and equals the dense-mode result order",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py -k long_question_real_corpus",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-8",
+      "verifies": "R-RET-1 (d)",
+      "level": "system",
+      "precondition": "SL-3 done, baseline recorded",
+      "steps": [
+        "uv run python eval/run_eval.py"
+      ],
+      "expected": "hybrid+rerank ndcg@5 > hybrid ndcg@5, and hybrid recall@30 is the same number as in the baseline line",
+      "automated": "yes",
+      "command": "uv run python eval/run_eval.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-9",
+      "verifies": "R-GEN-1 (a, d)",
+      "level": "e2e",
+      "precondition": "SL-4 done, LLM engine running",
+      "steps": [
+        "Ask 10 answerable golden questions through POST /query"
+      ],
+      "expected": "Every answer has at least one valid label, every label maps to a prompt passage, and every answer ends with a Sources list of arXiv IDs and titles",
+      "automated": "no",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-10",
+      "verifies": "R-GEN-1 (b)",
+      "level": "e2e",
+      "precondition": "A-9 run",
+      "steps": [
+        "For each of the 10 answers, open each cited passage",
+        "Judge whether it supports the cited claim"
+      ],
+      "expected": "Support in at least 8 of 10 answers",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-11",
+      "verifies": "R-GEN-1 (c)",
+      "level": "e2e",
+      "precondition": "Golden set has 5 unanswerable questions",
+      "steps": [
+        "Ask the 5 unanswerable questions through POST /query"
+      ],
+      "expected": "At least 4 of 5 responses are exactly the refusal text",
+      "automated": "no",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-12",
+      "verifies": "R-EVAL-1 (a, b, c)",
+      "level": "system",
+      "precondition": "Golden set written by the captain",
+      "steps": [
+        "uv run python eval/run_eval.py --note baseline",
+        "tail -n 4 docs/plan/experiments.jsonl"
+      ],
+      "expected": "At least 30 answerable questions and at least 10 exact_term; the table shows recall@30, mrr@10, ndcg@5 for dense, lexical, hybrid, hybrid+rerank (rerank row after SL-3); 4 new lines with date, git_sha, golden_sha256",
+      "automated": "yes",
+      "command": "uv run python eval/run_eval.py --note baseline",
+      "status": "not-run",
+      "owner_agent": "coding-aiml"
+    },
+    {
+      "id": "A-13",
+      "verifies": "R-EVAL-1 (d)",
+      "level": "system",
+      "precondition": "A-12 done, no code or data change",
+      "steps": [
+        "Run eval twice",
+        "Compare the metric fields of the last two runs"
+      ],
+      "expected": "Identical numbers",
+      "automated": "yes",
+      "command": "uv run python eval/run_eval.py --note determinism",
+      "status": "not-run",
+      "owner_agent": "coding-aiml"
+    },
+    {
+      "id": "A-14",
+      "verifies": "R-API-1 (a)",
+      "level": "e2e",
+      "precondition": "query-api and engine running; tunnel open",
+      "steps": [
+        "A named person, on their own device and network, runs curl -N -X POST <tunnel>/query with a golden question"
+      ],
+      "expected": "Text arrives in several parts, and the answer cites an ingested paper. Record the person's name and date.",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-15",
+      "verifies": "R-API-1 (b, c)",
+      "level": "system",
+      "precondition": "query-api running",
+      "steps": [
+        "GET /health with all services up",
+        "Stop PostgreSQL",
+        "GET /health",
+        "POST /query",
+        "Start PostgreSQL"
+      ],
+      "expected": "First /health 200 with database ok and llm ok; then /health 503 with database 'error: ...'; /query 503 with detail.failed = database",
+      "automated": "no",
+      "command": "manual",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-16",
+      "verifies": "R-GRAPH-1 (a)",
+      "level": "system",
+      "precondition": "R-GRAPH-1 promoted; G-1 done",
+      "steps": [
+        "Count papers with no paper_authors rows"
+      ],
+      "expected": "0",
+      "automated": "no",
+      "command": "manual",
+      "status": "blocked",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-17",
+      "verifies": "R-GRAPH-1 (b)",
+      "level": "system",
+      "precondition": "G-1 done",
+      "steps": [
+        "Read the G-1 run report"
+      ],
+      "expected": "Every paper either has citation rows or is named in the unresolved list",
+      "automated": "no",
+      "command": "manual",
+      "status": "blocked",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-18",
+      "verifies": "R-GRAPH-1 (c, d)",
+      "level": "system",
+      "precondition": "G-2 done; 20 hand-labelled chunks",
+      "steps": [
+        "Compare extracted entities to the labels",
+        "Re-run extraction"
+      ],
+      "expected": "Precision >= 0.80, recall >= 0.60; the re-run adds 0 rows",
+      "automated": "no",
+      "command": "manual",
+      "status": "blocked",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-19",
+      "verifies": "R-GRAPH-2",
+      "level": "system",
+      "precondition": "G-3 done; at least 10 relational golden questions",
+      "steps": [
+        "uv run python eval/run_eval.py --note graph-branch"
+      ],
+      "expected": "Relational ndcg@5 >= baseline + 0.05; other questions ndcg@5 >= baseline - 0.02",
+      "automated": "yes",
+      "command": "uv run python eval/run_eval.py",
+      "status": "blocked",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-20",
+      "verifies": "R-REC-1",
+      "level": "e2e",
+      "precondition": "G-4 done",
+      "steps": [
+        "Request recommendations for 10 seed papers",
+        "Judge the top 5 of each"
+      ],
+      "expected": "At least 3 relevant of 5 in at least 7 of 10 lists; every item shows a reason",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "blocked",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "A-21",
+      "verifies": "R-GRAPH-3",
+      "level": "e2e",
+      "precondition": "G-5 done; theme list written before the run",
+      "steps": [
+        "Ask 5 corpus-level golden questions"
+      ],
+      "expected": "At least 4 judged correct and complete against the theme list",
+      "automated": "manual-only",
+      "command": "manual",
+      "status": "blocked",
+      "owner_agent": "coding-backend"
+    }
+  ],
+  "spec_rows": [
+    {
+      "id": "S-1",
+      "verifies": "docs/specs/schema.md, behaviours 1-4",
+      "level": "integration",
+      "precondition": "Empty akita_test database",
+      "steps": [
+        "Apply init_db.sql twice with ON_ERROR_STOP=1",
+        "Insert one papers row and one chunks row",
+        "Read chunks.tsv"
+      ],
+      "expected": "Both applies exit 0; tsv holds lexemes from title (weight A), heading_text (B), content (C)",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_schema.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-2",
+      "verifies": "docs/specs/schema.md, behaviour 5",
+      "level": "integration",
+      "precondition": "S-1 state",
+      "steps": [
+        "DELETE the papers row"
+      ],
+      "expected": "Its chunks rows are gone",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_schema.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-3",
+      "verifies": "docs/specs/schema.md, error cases",
+      "level": "integration",
+      "precondition": "S-1 state",
+      "steps": [
+        "Insert a chunk with a duplicate content_sha256",
+        "Insert a chunk with a 383-dimension embedding"
+      ],
+      "expected": "Both inserts fail with a unique-violation and a dimension error",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_schema.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-4",
+      "verifies": "docs/specs/paper-metadata.md, behaviour 4",
+      "level": "unit",
+      "precondition": "tests/fixtures/arxiv_idlist.xml with 3 entries, one with 3 or more authors",
+      "steps": [
+        "Parse the fixture"
+      ],
+      "expected": "3 PaperMeta objects; authors in feed order; whitespace collapsed in title and abstract; categories list complete",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_metadata.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-5",
+      "verifies": "docs/specs/paper-metadata.md, error cases",
+      "level": "unit",
+      "precondition": "Fixture feed missing one requested ID and holding one error entry",
+      "steps": [
+        "Call fetch_metadata with a fake HTTP layer"
+      ],
+      "expected": "Returned IDs exclude both; the missing list names both; no exception",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_metadata.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-6",
+      "verifies": "docs/specs/paper-metadata.md, behaviours 2-3",
+      "level": "unit",
+      "precondition": "Fake HTTP layer recording call times; 120 IDs",
+      "steps": [
+        "Call fetch_metadata"
+      ],
+      "expected": "3 requests (50, 50, 20 IDs); the lock file is locked during the calls; request timestamps from the fake clock are at least 3 s apart",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_metadata.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-7",
+      "verifies": "docs/specs/parse-chunk.md, behaviours 1-5",
+      "level": "integration",
+      "precondition": "One small real arXiv PDF committed under tests/fixtures/",
+      "steps": [
+        "parse_pdf(path)"
+      ],
+      "expected": "At least 1 Document; metadata keys exactly arxiv_id, chunk_index, heading_text; chunk_index 0..n-1 without gaps; no empty page_content; token count per chunk reported",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_parse.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-8",
+      "verifies": "docs/specs/parse-chunk.md, error cases",
+      "level": "unit",
+      "precondition": "A 0-byte file and a text file renamed to .pdf",
+      "steps": [
+        "parse_pdf on each"
+      ],
+      "expected": "ParseError with the arxiv_id and a reason for each",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_parse.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-9",
+      "verifies": "docs/specs/index.md, behaviours 2-3",
+      "level": "integration",
+      "precondition": "akita_test with one papers row",
+      "steps": [
+        "index_paper with 3 docs",
+        "index_paper again with the same 3 docs"
+      ],
+      "expected": "First call returns 3; second returns 0; row count 3",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_index.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-10",
+      "verifies": "docs/specs/index.md, behaviour 4",
+      "level": "integration",
+      "precondition": "S-9 state",
+      "steps": [
+        "index_paper with 2 different docs for the same paper"
+      ],
+      "expected": "Returns 2; the paper has exactly 2 chunks; none of the old hashes remain",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_index.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-11",
+      "verifies": "docs/specs/index.md, behaviour 5 and error cases",
+      "level": "integration",
+      "precondition": "No papers row for 'x'",
+      "steps": [
+        "index_paper for a known paper",
+        "index_paper for 'x'"
+      ],
+      "expected": "Stored embeddings have 384 dimensions; the call for 'x' raises and leaves 0 rows for 'x'",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_index.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-12",
+      "verifies": "docs/specs/hybrid-retriever.md, behaviour 5 (no inner join)",
+      "level": "integration",
+      "precondition": "Fixture of at least 60 chunks in akita_test",
+      "steps": [
+        "Query a 20-word question whose words never all occur in one chunk",
+        "Run mode='dense' with the same question"
+      ],
+      "expected": "Lexical branch 0 rows; hybrid result non-empty; hybrid order equals dense order; every lex_rank is None",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-13",
+      "verifies": "docs/specs/hybrid-retriever.md, fact 6 (english parser on identifiers)",
+      "level": "integration",
+      "precondition": "Real corpus ingested",
+      "steps": [
+        "Pick 20 identifiers from the corpus: at least 3 arXiv IDs (with and without version suffix, e.g. 2005.11401 and 2005.11401v2), 5 hyphenated method names (e.g. bge-reranker-base), 5 acronyms (e.g. RAG, BM25), 3 version strings (e.g. Llama-3.1-8B, GPT-4), 4 dataset names",
+        "For each, run ts_debug('english', identifier) and record the lexemes",
+        "For each, run the lexical branch with the identifier as the query"
+      ],
+      "expected": "For each identifier, the lexical top 10 holds a chunk that contains it verbatim. Record every miss with its ts_debug output. If misses exceed 20% of exact-term identifiers, open D-4 REVISIT_IF (1): a 'simple'-config tsvector as a later, separately measured change. Do not change the config in this slice.",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py -k identifiers",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-14",
+      "verifies": "docs/specs/hybrid-retriever.md, behaviour 4 (RRF arithmetic)",
+      "level": "integration",
+      "precondition": "Fixture where dense order is c1,c2,c3 and lexical order is c3,c4,c2",
+      "steps": [
+        "Run hybrid with rrf_k=60"
+      ],
+      "expected": "Scores: c3 = 1/63 + 1/61, c2 = 1/62 + 1/63, c1 = 1/61, c4 = 1/62; order c3, c2, c1, c4 (neither branch's order); rrf_score values equal these to 1e-9",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-15",
+      "verifies": "docs/specs/hybrid-retriever.md, fact 1 (bound parameter, no syntax error)",
+      "level": "integration",
+      "precondition": "Fixture",
+      "steps": [
+        "Query: x'); DROP TABLE chunks; --",
+        "Query: \"low rank\" -vision or",
+        "Query: what is it"
+      ],
+      "expected": "No exception; chunks table still exists; results are lists (possibly dense-only)",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-16",
+      "verifies": "docs/specs/hybrid-retriever.md, fact 5 (ef_search)",
+      "level": "integration",
+      "precondition": "Fixture of at least 60 chunks; HNSW index present",
+      "steps": [
+        "Run mode='dense' with fused_k=50"
+      ],
+      "expected": "Exactly 50 documents (not 40)",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-17",
+      "verifies": "docs/specs/hybrid-retriever.md, error cases",
+      "level": "integration",
+      "precondition": "Empty chunks table",
+      "steps": [
+        "Query 'transformer'",
+        "Query '   '",
+        "Query of 2,001 characters"
+      ],
+      "expected": "[] for the first; ValueError for the second and third",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_hybrid.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-18",
+      "verifies": "docs/specs/rerank.md, behaviours 1-3 and error cases",
+      "level": "unit",
+      "precondition": "Model files cached",
+      "steps": [
+        "rerank with 8 docs where one exactly answers the query",
+        "rerank with 3 docs",
+        "rerank with []"
+      ],
+      "expected": "5 docs sorted by rerank_score descending with the answering doc first, and original metadata kept; 3 docs; []",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_rerank.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-19",
+      "verifies": "docs/specs/answer-chain.md, behaviour 6",
+      "level": "unit",
+      "precondition": "Retriever fake returning []; chat model fake that fails if called",
+      "steps": [
+        "Collect answer_stream output"
+      ],
+      "expected": "Exactly the refusal text; the chat model was not called",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_answer.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-20",
+      "verifies": "docs/specs/answer-chain.md, behaviours 7-9",
+      "level": "unit",
+      "precondition": "3 context chunks; fake model answers 'A [1] B [3] C [7]'",
+      "steps": [
+        "Collect answer_stream output"
+      ],
+      "expected": "Sources lists [1] and [3] with arXiv ID and title; [7] appears under Invalid citations; a second fake answer with no label yields the 'No valid citation' line",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_answer.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-21",
+      "verifies": "docs/specs/answer-chain.md, error cases",
+      "level": "unit",
+      "precondition": "Fake model that raises a connection error before the first token; another that raises after 2 tokens",
+      "steps": [
+        "Collect answer_stream output for each"
+      ],
+      "expected": "First raises LLMUnavailable('llm'); second yields 2 tokens then the '[ERROR: generation stopped: llm]' line and no Sources block",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_answer.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-22",
+      "verifies": "docs/specs/query-api.md, behaviour 4",
+      "level": "integration",
+      "precondition": "TestClient; database check and LLM check replaced by fakes",
+      "steps": [
+        "GET /health with both ok",
+        "with database failing",
+        "with llm failing"
+      ],
+      "expected": "200 both ok; 503 database 'error: ...' llm ok; 503 llm 'error: ...' database ok",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_api.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-23",
+      "verifies": "docs/specs/query-api.md, interface errors",
+      "level": "integration",
+      "precondition": "TestClient",
+      "steps": [
+        "POST /query {}",
+        "POST /query {\"question\": \"  \"}",
+        "POST /query with 2,001 characters",
+        "POST /query with the database fake down"
+      ],
+      "expected": "422, 422, 422, 503 with detail.failed = database",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_api.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-24",
+      "verifies": "docs/specs/query-api.md, behaviour 2",
+      "level": "integration",
+      "precondition": "TestClient; answer_stream fake yielding 3 pieces",
+      "steps": [
+        "POST /query and read the response as a stream"
+      ],
+      "expected": "Content-Type text/plain; charset=utf-8; at least 3 separate body chunks received",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_api.py",
+      "status": "not-run",
+      "owner_agent": "coding-backend"
+    },
+    {
+      "id": "S-25",
+      "verifies": "docs/specs/eval.md, behaviours 2 and 4",
+      "level": "unit",
+      "precondition": "Hand-built run of 3 questions with known relevant positions",
+      "steps": [
+        "Compute metrics"
+      ],
+      "expected": "recall@30, mrr@10, ndcg@5 equal hand-computed values to 1e-6; fragment matching ignores case and whitespace",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_eval.py",
+      "status": "not-run",
+      "owner_agent": "coding-aiml"
+    },
+    {
+      "id": "S-26",
+      "verifies": "docs/specs/eval.md, error cases",
+      "level": "unit",
+      "precondition": "Golden files: 29 answerable questions; 9 exact_term; one malformed line",
+      "steps": [
+        "Run the loader on each"
+      ],
+      "expected": "Exit code 2 with the counts, or with the line number",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_eval.py",
+      "status": "not-run",
+      "owner_agent": "coding-aiml"
+    },
+    {
+      "id": "S-27",
+      "verifies": "docs/specs/eval.md, behaviour 6",
+      "level": "unit",
+      "precondition": "Temporary experiments.jsonl",
+      "steps": [
+        "Run the writer for 4 configs"
+      ],
+      "expected": "4 new lines, each valid JSON with date, git_sha, dirty, golden_sha256, config, n, and the three metrics; existing lines unchanged",
+      "automated": "yes",
+      "command": ".venv/bin/python -m pytest tests/test_eval.py",
+      "status": "not-run",
+      "owner_agent": "coding-aiml"
+    }
+  ],
+  "ml_rows": [
+    {
+      "id": "M-4",
+      "checks": "The metric function returns known values for hand-built inputs (same as S-25)",
+      "level": "unit",
+      "status": "not-run"
+    },
+    {
+      "id": "M-7",
+      "checks": "Retrieval metrics on Tier 0 and on the deploy tier are identical for the same data (retrieval does not depend on the LLM)",
+      "level": "integration",
+      "status": "blocked"
+    }
+  ],
+  "open_failures": []
+}

@@ -1,0 +1,251 @@
+{
+  "identity": {
+    "project_name": "AKITA",
+    "project_kind": "ml",
+    "one_line": "Answers research questions from a local corpus of arXiv papers with cited passages, using hybrid retrieval in PostgreSQL now and a knowledge graph (GraphRAG) later.",
+    "stage": "in-flight",
+    "ship_date": "2026-11-08",
+    "success_v1": "A named person other than the captain, on their own device, asks a question and receives a streamed answer that cites an ingested arXiv paper (QA row A-14).",
+    "jurisdiction": "Philippines - Data Privacy Act (RA 10173)"
+  },
+  "lanes": {
+    "backend_root": "akita",
+    "frontend_root": null,
+    "aiml_root": "evaluation",
+    "shared_root": null,
+    "prompt_root": null,
+    "dataset_root": "data"
+  },
+  "stack": {
+    "backend_stack": "Docling (parse), sentence-transformers on torch (Qwen/Qwen3-Embedding-0.6B, 1024 dims; Qwen/Qwen3-Reranker-0.6B), psycopg 3, PostgreSQL 17 with pgvector (Docker image pgvector/pgvector:pg17) and built-in full-text search, RRF fusion in Python (akita/fusion.py)",
+    "frontend_stack": null,
+    "aiml_stack": "Ollama /api/chat over httpx (GENERATION_MODEL_ID, default qwen3:8b); retrieval recall harness evaluation/run_eval.py with evaluation/golden.yaml",
+    "package_manager": "uv",
+    "runtime_versions": "Python 3.12, PostgreSQL 17"
+  },
+  "commands": {
+    "test_backend": "make test EXTRA=cpu",
+    "test_frontend": null,
+    "test_aiml": "make eval EXTRA=cpu",
+    "lint": null,
+    "typecheck": null,
+    "build": null,
+    "services_needed": "make up (PostgreSQL 17 + pgvector in Docker, settings from .env); Ollama at OLLAMA_URL (default http://localhost:11434) for generation"
+  },
+  "source_of_truth": {
+    "_note": "An agent reads every document named here before it reviews or plans. These bind. They are not advisory.",
+    "requirements": "docs/plan/00-requirements.md",
+    "architecture": "docs/plan/06-architecture.md",
+    "spec": "docs/specs/",
+    "api_contracts": "docs/specs/query-api.md",
+    "data_model": "docs/plan/06-architecture.md#data-model-v1",
+    "decisions": "docs/plan/03-decisions.md",
+    "plan_state": "docs/plan/STATE.json",
+    "build_order": "docs/plan/04-build-order.md",
+    "qa_rows": "docs/qa/test-plan.json",
+    "experiment_log": "docs/plan/experiments.jsonl",
+    "agent_rules": "CLAUDE.md"
+  },
+  "component_stage": {
+    "_note": "The captain writes all code. owner_agent names the review lane only. AWAITING-REVIEW: code exists, not yet checked against its spec.",
+    "components": [
+      {
+        "name": "schema",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/schema.md",
+        "code": "akita/schema.sql"
+      },
+      {
+        "name": "paper-metadata",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-IMPL",
+        "spec": "docs/specs/paper-metadata.md"
+      },
+      {
+        "name": "parse-chunk",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/parse-chunk.md",
+        "code": "akita/ingest.py, akita/chunking.py"
+      },
+      {
+        "name": "index",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/index.md",
+        "code": "akita/embedding.py, akita/storage.py, akita/manifest.py, akita/pipeline.py, scripts/offline_ingest.py"
+      },
+      {
+        "name": "hybrid-retriever",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/hybrid-retriever.md",
+        "code": "akita/retrieval.py, akita/fusion.py"
+      },
+      {
+        "name": "rerank",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/rerank.md",
+        "code": "akita/reranking.py"
+      },
+      {
+        "name": "answer-chain",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/answer-chain.md",
+        "code": "akita/context.py, akita/generation.py, akita/query.py"
+      },
+      {
+        "name": "query-api",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-IMPL",
+        "spec": "docs/specs/query-api.md"
+      },
+      {
+        "name": "eval",
+        "owner_agent": "coding-aiml",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/eval.md",
+        "code": "evaluation/run_eval.py"
+      },
+      {
+        "name": "graph-build",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-DESIGN",
+        "spec": "docs/specs/graph-build.md (not written; stage 2)"
+      },
+      {
+        "name": "graph-branch",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-DESIGN",
+        "spec": "docs/specs/graph-branch.md (not written; stage 2)"
+      },
+      {
+        "name": "recommend",
+        "owner_agent": "coding-backend",
+        "stage": "AWAITING-DESIGN",
+        "spec": "docs/specs/recommend.md (not written; stage 2)"
+      }
+    ]
+  },
+  "write_boundaries": {
+    "agents_may_not_edit": [
+      "akita",
+      "scripts",
+      "evaluation",
+      "tests",
+      "pyproject.toml",
+      "uv.lock",
+      "Makefile",
+      "docker-compose.yml",
+      ".env.example",
+      "data",
+      "CLAUDE.md"
+    ],
+    "deploy_tool": null,
+    "deploy_owner": "founder",
+    "secrets_file": ".env",
+    "public_env_prefix": null
+  },
+  "rejected_dependencies": [
+    {
+      "package": "qdrant-client",
+      "why": "Qdrant replaced by PostgreSQL + pgvector (D-3)"
+    },
+    {
+      "package": "langchain-postgres (PGVectorStore hybrid search)",
+      "why": "Two queries and a Python fusion; owns the table layout; D-4 requires one SQL statement"
+    },
+    {
+      "package": "rank-bm25 / LangChain BM25Retriever / EnsembleRetriever",
+      "why": "In-memory index outside the database (D-4)"
+    },
+    {
+      "package": "pg_search (ParadeDB), VectorChord-bm25",
+      "why": "Not for the MVP (D-4); revisit only under D-4 REVISIT_IF (2)"
+    },
+    {
+      "package": "neo4j, langchain-neo4j",
+      "why": "Stage 2 graph lives in Postgres tables (D-9, PROPOSED)"
+    },
+    {
+      "package": "langchain-experimental",
+      "why": "Unmaintained; LLMGraphTransformer moved to langchain-neo4j"
+    },
+    {
+      "package": "fastembed-gpu",
+      "why": "Embedder and reranker run on the CPU (D-5, PROPOSED)"
+    },
+    {
+      "package": "graphrag (Microsoft)",
+      "why": "Own pipeline, not LangChain; heavy per-chunk LLM calls (06-architecture rejected alternatives)"
+    }
+  ],
+  "known_defects": [
+    {
+      "id": "KD-6",
+      "defect": "Code uses sentence-transformers + torch with Qwen3 embedder and reranker; D-6 chose fastembed with bge models on the CPU",
+      "why_it_stays": "Captain decides: amend D-6 or change the code"
+    },
+    {
+      "id": "KD-7",
+      "defect": "Fusion runs in Python (akita/fusion.py) over two queries; D-4 requires RRF in one SQL statement",
+      "why_it_stays": "Captain decides: amend D-4 or change the code"
+    },
+    {
+      "id": "KD-8",
+      "defect": "Code calls Ollama directly with httpx; the plan names LangChain and an OpenAI-compatible endpoint",
+      "why_it_stays": "Captain decides: amend the decisions or change the code"
+    },
+    {
+      "id": "KD-9",
+      "defect": "No papers table and no HTTP query API in the code; specs paper-metadata.md and query-api.md describe them",
+      "why_it_stays": "Components stay AWAITING-IMPL"
+    },
+    {
+      "id": "KD-10",
+      "defect": "The arXiv downloader (api_main.py, run_search.sh) is not in the repository; corpus PDFs must be placed under data/ by hand",
+      "why_it_stays": "Captain decides whether to bring it back"
+    }
+  ],
+  "ml": {
+    "dataset_version": "The golden set is pinned by its SHA-256 (golden_sha256 in each experiments.jsonl line); the corpus by the set of content hashes in ingested_documents",
+    "metric_primary": "nDCG@5 on the answerable golden questions (hybrid+rerank configuration)",
+    "metric_baseline": "Not measured yet. Recorded in SL-2 as the MVP baseline that GraphRAG must beat.",
+    "metric_guardrails": [
+      {
+        "name": "recall@30 (hybrid)",
+        "threshold": "must not drop by more than 0.02 from the baseline"
+      },
+      {
+        "name": "refusal on unanswerable questions (A-11)",
+        "threshold": "at least 4 of 5"
+      }
+    ],
+    "seed_policy": "No training. Retrieval is deterministic for a fixed index; eval runs record git_sha, dirty flag, and golden_sha256",
+    "pii_in_data": "yes - author names in public arXiv metadata; no user identity is stored; question logs kept 30 days without IP or user ID",
+    "prod_data_approval": "no"
+  },
+  "llm": {
+    "llm_provider": "Local: Ollama via its native /api/chat endpoint (akita/generation.py)",
+    "llm_models": [
+      "qwen3:8b via Ollama (GENERATION_MODEL_ID in .env.example)"
+    ],
+    "eval_suite": "evaluation/run_eval.py for retrieval recall; QA rows A-9 to A-11 judged by a person for generation",
+    "cost_ceiling": "0 (local models only)",
+    "third_party_api_approval": "no"
+  },
+  "escalation": {
+    "founder_decides": [
+      "architecture decisions marked PROPOSED in docs/plan/03-decisions.md",
+      "every model or library choice",
+      "hardware tier and deploy target",
+      "ship date",
+      "scope changes",
+      "anything touching personal data or paper licences"
+    ],
+    "attempt_script": null
+  }
+}

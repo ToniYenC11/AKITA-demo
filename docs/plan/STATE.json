@@ -1,0 +1,46 @@
+{
+  "updated": "2026-10-13",
+  "session": 1,
+  "phase": "7-8 done as drafts; architecture gate open (captain must accept or reject PROPOSED decisions D-5 to D-17)",
+  "planning_closed": false,
+  "next_action": "Captain: answer Q-8 (ship date) and Q-3 to Q-7 (hardware) where known, accept or reject D-5 to D-17, then start SL-0 session 1: put GET /health behind a Cloudflare quick tunnel and open it from a phone on mobile data.",
+  "decided": [
+    { "date": "2026-09-27", "what": "LangChain orchestrates the pipeline", "decision_id": "D-1" },
+    { "date": "2026-09-27", "what": "MVP is hybrid dense + lexical RAG; GraphRAG is the final stage and must beat the MVP baseline", "decision_id": "D-2" },
+    { "date": "2026-09-27", "what": "PostgreSQL + pgvector replaces Qdrant", "decision_id": "D-3" },
+    { "date": "2026-09-27", "what": "'english' generated tsvector + GIN, websearch_to_tsquery, ts_rank, RRF k=60 in one SQL statement with UNION ALL, depth 50 per branch, top 30, custom BaseRetriever", "decision_id": "D-4" },
+    { "date": "2026-09-27", "what": "Correction: the Llama 3.1 AWQ repository is not gated today", "decision_id": "D-16" },
+    { "date": "2026-10-13", "what": "Deploy target is Tier 1: RTX 3060 12 GB, Ryzen 5 5600 (6 cores), 32 GB RAM, 2 TB NVMe. Q-1 and Q-2 are resolved", "decision_id": "D-18" }
+  ],
+  "blocked": [
+    { "what": "SL-5 deploy", "needs": "Q-5 answered, and the deploy PC built", "owner": "founder" },
+    { "what": "Stage 2 promotion", "needs": "SL-2 baseline and the G-0 probe result", "owner": "founder" },
+    { "what": "Planning close", "needs": "Captain accepts or rejects PROPOSED decisions and the default ship date", "owner": "founder" }
+  ],
+  "open_questions": [
+    { "id": "Q-3", "question": "Is the deploy PC separate from the HPC cluster?", "blocks": "SL-5, G-2", "owner": "founder" },
+    { "id": "Q-4", "question": "HPC cluster GPUs, scheduler, job limit, containers, internet, services?", "blocks": "G-2", "owner": "founder with HPC admin" },
+    { "id": "Q-5", "question": "Deploy OS?", "blocks": "SL-5", "owner": "founder" },
+    { "id": "Q-6", "question": "Must users reach AKITA from outside the institution network?", "blocks": "SL-4, SL-5", "owner": "founder" },
+    { "id": "Q-7", "question": "Concurrent users at the demo?", "blocks": "SL-5 engine choice", "owner": "founder" },
+    { "id": "Q-8", "question": "Ship date and the event that makes it real (default 2026-11-08 adviser demo)?", "blocks": "planning close", "owner": "founder" },
+    { "id": "Q-9", "question": "Target corpus field and size?", "blocks": "G-1, G-3", "owner": "founder" },
+    { "id": "Q-10", "question": "Dev-box LLM (default llama3.2:3b)?", "blocks": "SL-0", "owner": "founder" },
+    { "id": "Q-11", "question": "May a hosted LLM API run stage 2 extraction?", "blocks": "G-2", "owner": "founder" },
+    { "id": "Q-12", "question": "Request a Semantic Scholar API key?", "blocks": "G-1", "owner": "founder" },
+    { "id": "Q-13", "question": "Is 'cited answer plus cited-paper list' the right v1 output?", "blocks": "SL-4", "owner": "founder with adviser" },
+    { "id": "Q-14", "question": "Accept plain Postgres tables as the stage 2 graph store (D-9)?", "blocks": "G-1", "owner": "founder" },
+    { "id": "Q-15", "question": "May the deployed system show paper text outside the institution?", "blocks": "Q-6", "owner": "adviser or institution" },
+    { "id": "Q-16", "question": "May tests use a scratch database akita_test?", "blocks": "SL-0 tests", "owner": "founder" }
+  ],
+  "slices": [
+    { "id": "SL-0", "objective": "Walking skeleton: PDF to cited answer for an outsider through a tunnel, dense only", "sessions_estimated": 5, "status": "not-started" },
+    { "id": "SL-1", "objective": "Lexical branch and one-statement RRF", "sessions_estimated": 3, "status": "not-started" },
+    { "id": "SL-2", "objective": "Golden set and baseline", "sessions_estimated": 4, "status": "not-started" },
+    { "id": "G-0", "objective": "Extraction and citation probe (throwaway)", "sessions_estimated": 2, "status": "not-started" },
+    { "id": "SL-3", "objective": "CPU reranker", "sessions_estimated": 2, "status": "not-started" },
+    { "id": "SL-4", "objective": "Cited answers and streaming query API", "sessions_estimated": 3, "status": "not-started" },
+    { "id": "SL-5", "objective": "Deploy on Tier 1 (RTX 3060 12 GB, D-18)", "sessions_estimated": 4, "status": "not-started" }
+  ],
+  "attempts": []
+}
