@@ -3,24 +3,26 @@
 ```
 COMPONENT:     schema
 OWNER_AGENT:   coding-backend (review lane; the captain writes the code)
-ROOT:          src/akita/ingest/init_db.sql
-STAGE:         AWAITING-IMPL
+ROOT:          akita/schema.sql
+STAGE:         AWAITING-REVIEW
 IMPLEMENTS:    R-ING-1, R-RET-1
 DEPENDS_ON:    none
-DECISIONS:     D-3, D-4, D-14
+DECISIONS:     D-3, D-4, D-14, D-19, D-27
 ```
 
 ## Behaviour
 
-1. The script creates the `vector` extension, the `papers` table, and the `chunks` table exactly as in the data model (v1) section of `docs/plan/06-architecture.md`.
-2. `chunks.tsv` is a STORED generated column: `setweight(to_tsvector('english', paper_title), 'A') || setweight(to_tsvector('english', heading_text), 'B') || setweight(to_tsvector('english', content), 'C')`.
-3. The script creates an HNSW index on `chunks.embedding` with `vector_cosine_ops` and a GIN index on `chunks.tsv`.
-4. The script is idempotent: a second run on the same database succeeds and changes nothing (`IF NOT EXISTS` on every object).
-5. Deleting a `papers` row deletes its `chunks` rows (ON DELETE CASCADE).
+1. The script creates the `vector` extension and the tables `index_metadata`, `ingested_documents`, and `chunks` exactly as in the data model (v1) section of `docs/plan/06-architecture.md`.
+2. `chunks.tsv` is a STORED generated column: `to_tsvector('english', text)`.
+3. The script creates an HNSW index on `chunks.embedding` with `vector_cosine_ops` (`m = 16`, `ef_construction = 128`), a GIN index on `chunks.tsv`, and B-tree indexes on `chunks.parent_id` and `chunks.doc_id`.
+4. The script creates a unique index on `ingested_documents.source_path`.
+5. The script is idempotent: a second run on the same database succeeds and changes nothing (`IF NOT EXISTS` on every object).
+6. Deleting an `ingested_documents` row deletes its `chunks` rows (ON DELETE CASCADE).
 
 ## Interface
 
-- Input: none. Run with `psql -d <db> -f src/akita/ingest/init_db.sql`, or from `scripts/setup.sh`.
+- Input: none. Run with `psql -d <db> -f akita/schema.sql`.
+  `IngestManifest` in `akita/manifest.py` also runs it on connect (`make ingest`), and `tests/conftest.py` runs it on the test database.
 - Output: the objects above.
 - The regconfig must be the literal `'english'` in the generated column. A parameter or a session default makes the expression non-immutable and the CREATE fails.
 
@@ -28,14 +30,15 @@ DECISIONS:     D-3, D-4, D-14
 
 | Condition | Behaviour | Status or signal | Logged as |
 |---|---|---|---|
-| pgvector not installed | CREATE EXTENSION fails; the script stops at the first error (`psql -v ON_ERROR_STOP=1`) | psql exit code 3 | psql stderr |
-| Old broken `documents` table exists from the previous script | The script does not touch it. The captain drops it by hand once (`DROP TABLE documents`) | none | none |
+| pgvector not installed | CREATE EXTENSION fails; the script stops at the first error (`psql -v ON_ERROR_STOP=1`, or the psycopg exception in `IngestManifest`) | psql exit code 3, or exception | psql stderr, or the caller's log |
 | A generated-column expression uses a STABLE function (for example `array_to_string`) | CREATE TABLE fails with "generation expression is not immutable" | psql error | psql stderr |
-| Embedding with a dimension other than 384 inserted | INSERT fails | `expected 384 dimensions` | caller's log |
+| Embedding with a dimension other than 1024 inserted | INSERT fails | `expected 1024 dimensions` | caller's log |
+| Vectors in the index came from another embedding model | The schema does not detect it. `index_metadata` records the model, and `akita/manifest.py` compares it (see spec index) | none here | none here |
 
 ## Out of scope for this component
 
 - Stage 2 tables (graph-build owns them, as a separate additive file).
+- The planned `papers` table (spec paper-metadata, planned, not built). It is a separate additive change that references `ingested_documents(doc_id)`.
 - A migration tool (Alembic). One idempotent SQL file is enough until a column must change.
 
 ## Acceptance
@@ -48,7 +51,6 @@ DONE_WHEN:    S-1 to S-3 pass against the scratch database akita_test.
 
 ## Notes for the implementer
 
-- The known bugs in the current file (duplicate `embedding` column, `TIMESTAMPZ`, `VECTOR(1536)`) disappear because the file is rewritten to the new model.
-- Store `heading_text` as one TEXT column. `array_to_string` and `concat_ws` are STABLE in PostgreSQL 16 (measured on this box, D-4), so a TEXT[] heading path cannot feed the generated column.
-- `paper_title` is duplicated into `chunks` for the same reason: a generated column cannot read `papers`.
-- `pyproject.toml` package discovery must point at `src` (`where = ["src"]`) before tests can import `akita`. This is a known defect in the current file.
+- `heading_path` is a `TEXT[]` column. It does not feed the generated column, so the STABLE-function limit does not apply to it.
+- The tsvector holds the chunk text only. It has no title or heading weights (D-27 item 5: the code is the data model).
+- A change of the embedding model or its dimension needs a schema change and a reindex (`make ingest ARGS=--reindex`).

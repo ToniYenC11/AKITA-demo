@@ -5,10 +5,10 @@
   "planning_closed": false,
   "next_action": "Captain: answer Q-8 (ship date) and Q-3 to Q-7 (hardware) where known, accept or reject D-5 to D-17, then start SL-0 session 1: put GET /health behind a Cloudflare quick tunnel and open it from a phone on mobile data.",
   "decided": [
-    { "date": "2026-09-27", "what": "LangChain orchestrates the pipeline", "decision_id": "D-1" },
+    { "date": "2026-09-27", "what": "LangChain orchestrates the pipeline. Superseded for the answer path: plain function calls to Ollama /api/chat with Qwen3 models (D-22, D-27, D-28)", "decision_id": "D-1" },
     { "date": "2026-09-27", "what": "MVP is hybrid dense + lexical RAG; GraphRAG is the final stage and must beat the MVP baseline", "decision_id": "D-2" },
     { "date": "2026-09-27", "what": "PostgreSQL + pgvector replaces Qdrant", "decision_id": "D-3" },
-    { "date": "2026-09-27", "what": "'english' generated tsvector + GIN, websearch_to_tsquery, ts_rank, RRF k=60 in one SQL statement with UNION ALL, depth 50 per branch, top 30, custom BaseRetriever", "decision_id": "D-4" },
+    { "date": "2026-09-27", "what": "'english' generated tsvector + GIN, websearch_to_tsquery, RRF k=60. Superseded in part: two separate searches (dense and sparse) fused in Python, depth 100 per search, top 30, no BaseRetriever (D-23, D-27)", "decision_id": "D-4" },
     { "date": "2026-09-27", "what": "Correction: the Llama 3.1 AWQ repository is not gated today", "decision_id": "D-16" },
     { "date": "2026-10-13", "what": "Deploy target is Tier 1: RTX 3060 12 GB, Ryzen 5 5600 (6 cores), 32 GB RAM, 2 TB NVMe. Q-1 and Q-2 are resolved", "decision_id": "D-18" }
   ],

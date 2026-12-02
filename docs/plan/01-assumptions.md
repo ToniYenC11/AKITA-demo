@@ -13,7 +13,7 @@ The build order in 04-build-order.md follows this ranking where it differs from 
 | 3 | AS-1 | Docling parses the arXiv PDFs into readable chunks on the 7 GB dev box in acceptable time. | architectural | 3 | 4 | 12 | Ingest 5 PDFs; record wall time and peak RSS; print 5 chunks. | SL-0 |
 | 4 | AS-2 | The captain can write 30 golden questions, 10 of them exact-term, from the real corpus. | existential (evaluation) | 2 | 5 | 10 | Write 10 questions in one hour before any retrieval code exists. | SL-2 |
 | 5 | AS-3 | The 'english' parser and websearch_to_tsquery match the corpus's identifiers. Partly measured: "GPT-4" splits into "gpt" and "-4", "Llama-3.1-8B" into four tokens (D-4). | architectural (two-way) | 3 | 3 | 9 | ts_debug on 20 identifiers taken from the corpus (QA row S-13). | SL-1 |
-| 6 | AS-4 | The LLM engine returns an OpenAI-compatible stream through ChatOpenAI(base_url) for both Ollama and vLLM. | architectural | 2 | 3 | 6 | Stream one reply from Ollama on the dev box in SL-0. | SL-0 |
+| 6 | AS-4 | Ollama returns a streamed reply from its native /api/chat endpoint for the Qwen3 models on every tier (D-22, D-28). | architectural | 2 | 3 | 6 | Stream one reply from Ollama on the dev box in SL-0. | SL-0 |
 | 7 | AS-5 | A CPU reranker on 30 passages keeps the answer latency acceptable (p95 rerank under 2 s). | architectural (two-way) | 3 | 2 | 6 | Time 20 reranks in SL-3 on the dev box, and again in SL-5 on the Ryzen 5 5600 (D-18). | SL-3, SL-5 |
 | 8 | AS-6 | Launch users are 1-3 at a time, so Ollama is enough. | architectural (two-way) | 2 | 2 | 4 | Q-7. | SL-5 |
 | 9 | AS-13 | Semantic Scholar resolves at least 70% of the corpus by arXiv ID. | architectural (stage 2) | 2 | 2 | 4 | Same 50 lookups as AS-10. | G-0 |

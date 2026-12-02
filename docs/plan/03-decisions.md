@@ -683,3 +683,76 @@ CLASS:        HAND
 VERIFIED:     2026-12-01: read demo/backend/answer.py (SYSTEM rule 4: reply exactly "The library does not contain an answer to this question."), akita/generation.py (NOT_FOUND_TEXT and SYSTEM_PROMPT), and QA row A-11 in docs/qa/test-plan.json.
 REVISIT_IF:   The A/B run or A-11 shows fewer than 4 of 5 exact refusals for the chosen model.
 ```
+
+### D-27 — The plan documents follow the code: six resolutions of doc/code disagreements
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-02). The tech-lead listed the disagreements; the captain decided each one.
+SUPERSEDES:   D-7 (already superseded by D-22) and the LangChain chain in D-1 for the answer path only.
+              The "one SQL statement with UNION ALL" part of D-4. The rest of D-4 stays.
+              The papers-and-chunks data model and the content-hash chunk identity in D-14. Delete-then-insert per document stays.
+DECISION:     1. answer-chain ("Go Ollama"): generation.generate calls Ollama /api/chat directly with httpx.
+                 OLLAMA_URL and GENERATION_MODEL_ID come from the environment (akita/config.py).
+                 Models: qwen3:8b on the deploy server (D-19), qwen3:4b-instruct on the dev box (D-21).
+                 Values from D-23: num_ctx 6656, num_predict 384, KV cache f16, 55 s httpx read timeout, and a 58 s total stop in the query API.
+                 The refusal sentence is the D-26 sentence.
+              2. Retriever and context: the D-23 values.
+                   retrieve_k 100 (one value for dense and sparse), ef_search 200 (at least retrieve_k), rrf_k 60, fuse_k 30,
+                   context_k 5, max_context_tokens 4600, rerank batch 4 (raise it if the measured VRAM allows), MAX_PAIR_LENGTH 1024, expand_to_parent True.
+                 Retrieval is two separate searches (search_dense, search_sparse) fused in Python (akita/fusion.py), not one SQL statement with UNION ALL.
+              3. Rerank ("Go for the spec signature"): the target is rerank(query, docs, top_n).
+                 The code is rerank(question, candidates: list[FusedCandidate], limit, batch_size). The author renames it.
+                 The element type of docs and the place of batch_size are open.
+              4. Models ("All models will be based on Qwen"): the akita plan documents name sentence-transformers Qwen/Qwen3-Embedding-0.6B (1024 dims)
+                 and Qwen/Qwen3-Reranker-0.6B. They no longer name fastembed, bge-small-en-v1.5, bge-reranker-base, or 384 dims.
+              5. Data model ("Prioritize the code"): the documents use akita/schema.sql: ingested_documents, chunks, index_metadata, and doc_id = SHA-256 of the PDF.
+                 arxiv_id stays only as a planned field of the planned papers table (spec paper-metadata), which references ingested_documents(doc_id).
+              6. Corpus ("Go for the code"): corpus.iter_pdfs walks --data-root ./data recursively, in sorted path order.
+OPTIONS:      For each item: (a) change the documents to the code, or (b) change the code to the documents.
+CHOSEN:       (a) for items 1, 4, 5, 6. For item 2, the D-23 values, which neither the code nor the old specs hold yet.
+              For item 3, the spec signature, which the code must adopt.
+              The deciding factor: the code is the current state (CLAUDE.md), and D-19, D-22, D-23, and D-26 were already accepted.
+COST:         The code still holds the old values (50/100/50/5/8000/10240/none/16/180 s) and the old refusal text until the author applies D-23 and D-26.
+              Until then the specs and the code disagree on purpose.
+              The lexical tsvector loses the title and heading weights of the old schema spec, because the code indexes the chunk text only.
+              The paper title and the arXiv ID are not in any built table, so R-GEN-1 (d) waits for paper-metadata.
+              Chunk IDs are doc_id plus the chunker index, so a re-chunk changes every chunk_id of that document.
+DOOR:         two-way (documents and config values)
+CLASS:        HAND
+VERIFIED:     2026-12-02: read akita/schema.sql, akita/chunking.py, akita/embedding.py, akita/ingest.py, akita/pipeline.py, akita/storage.py,
+              akita/manifest.py, akita/corpus.py, akita/retrieval.py, akita/fusion.py, akita/reranking.py, akita/context.py, akita/generation.py,
+              akita/config.py, akita/query.py, scripts/offline_ingest.py, the Makefile, and docker-compose.yml.
+REVISIT_IF:   The author changes a value, a signature, or a table in the code that a spec names; or SL-5 measurements replace the D-23 start values.
+```
+
+### D-28 — KV cache q8_0 first, paper-metadata order, rerank types, and the old plan files
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-02).
+SUPERSEDES:   The KV cache start value f16 in D-23 (DECISION table and FREE LEVERS) and in D-27 item 1.
+              D-22's server setting OLLAMA_KV_CACHE_TYPE=q8_0 stands.
+              The open points "element type of docs" and "place of batch_size" in D-27 item 3.
+DECISION:     1. KV cache: q8_0 first, because it uses fewer bytes.
+                 Change to f16 only after a measurement on the deploy GPU shows the room for it (D-23 C2: at least 1.0 GiB free).
+                 Estimate at num_ctx 6656 (D-23 FORMULAS step 7): q8_0 0.46 GiB, f16 0.91 GiB. Peak VRAM at rerank batch 4: 9.92 GiB (q8_0) or 10.37 GiB (f16) of about 11.7 GiB.
+              2. The planned papers table has doc_id with a foreign key to ingested_documents(doc_id) ON DELETE CASCADE.
+                 paper-metadata runs after index for the same PDF.
+              3. Rerank target signature: rerank(query, docs: list[FusedCandidate], top_n) -> list[RerankedCandidate].
+              4. The rerank batch size lives in QueryConfig as rerank_batch_size, default 4.
+              5. Old plan files ("Go for the Ollama"): the claims about LangChain, ChatOpenAI, vLLM, and fastembed become Ollama and Qwen3 in
+                 01-assumptions.md (AS-4), 04-build-order.md (SL-4, SL-5 knowledge gates), 05-risks.md (RK-8), STATE.json (D-1 and D-4 summaries),
+                 the query-api health check (Ollama GET /api/tags, as the demo does), and 06-architecture.md (Tier 2 and 3 rows, the VRAM table, learning debt, the CLAUDE.md row).
+                 History rows (rejected alternatives, obsolete files) and 00-requirements Q-7 stay as they are, marked historical.
+              6. The 06-architecture.md decision summary table gets rows for D-19 to D-28.
+              7. Test file names in the spec commands stay. The captain adds those files after the plan is done.
+OPTIONS:      Item 1: (a) q8_0 first, (b) f16 first (D-23). Items 3 and 4: the code types and a QueryConfig field, or new types and a module constant.
+CHOSEN:       Item 1 (a): fewer bytes leave more VRAM margin until SL-5 measures. The other items: the captain's choices.
+COST:         Item 1: q8_0 is not lossless. Ollama's FAQ says the quality loss is usually not noticeable, but it is not zero (D-23 LEVERS THAT COST QUALITY).
+              Item 2: a papers row cannot exist for a PDF that index has not written.
+              Item 4: one more QueryConfig field that the eval harness can sweep.
+DOOR:         two-way
+CLASS:        HAND
+VERIFIED:     2026-12-02: D-22, D-23, and D-27 read again. KV arithmetic from D-23 FORMULAS step 7 and the D-23 Vfixed estimate (not measured).
+              akita/query.py has no rerank_batch_size; akita/reranking.py uses RERANK_BATCH_SIZE 16.
+REVISIT_IF:   SL-5 measures free VRAM at q8_0 above 1.0 GiB plus the f16 extra (0.46 GiB at num_ctx 6656); or A/B or eval results show a q8_0 quality loss.
+```

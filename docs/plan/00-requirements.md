@@ -39,10 +39,10 @@ v2 is the final product stage (GraphRAG).
 ```
 PRIORITY:     v1
 REQUIREMENT:  Every PDF in data/pdf/ becomes searchable chunks that carry their paper's arXiv metadata, and a repeat run adds nothing.
-ACCEPTANCE:   (a) After one ingest run over N PDFs, the number of distinct arxiv_id values in the chunks table equals N minus the PDFs named in the run's failure report.
+ACCEPTANCE:   (a) After one ingest run over N PDFs, the number of distinct doc_id values in the chunks table equals N minus the PDFs named in the run's failure log (D-27: doc_id is the PDF hash).
               (b) A second ingest run over the same PDFs changes the chunks row count by 0.
-              (c) Every chunk row has a non-empty paper title and a heading text (the heading text can be empty only for text before the first heading).
-              (d) No chunk is longer than 512 tokens as counted by the BAAI/bge-small-en-v1.5 tokenizer.
+              (c) Every chunk row has a non-empty text and a heading_path (the heading_path can be empty only for text before the first heading). The paper title arrives with paper-metadata (planned, not built).
+              (d) No chunk is longer than 512 tokens as counted by the Qwen/Qwen3-Embedding-0.6B tokenizer.
               (e) A person prints 5 random chunks, and each one is readable without its neighbours.
 QA_ROWS:      A-1, A-2, A-3, A-4
 SOURCE:       Captain (README pipeline), learning_guide Phase 2 gate

@@ -8,9 +8,10 @@ D-1 to D-4 and D-18 are captain decisions and are closed.
 ## Context
 
 AKITA reads arXiv PDFs that `api_main.py` downloads into `data/pdf/`.
-An offline ingest job writes papers and chunks into one PostgreSQL database with pgvector.
-A query API takes a question, retrieves chunks with one SQL statement (dense branch plus full-text branch, fused by RRF), reranks them on the CPU, and streams a cited answer from an LLM engine through an OpenAI-compatible endpoint.
-The LLM engine is Ollama on the dev box and vLLM (or Ollama) on the deploy PC, which is an RTX 3060 12 GB box (Tier 1, D-18).
+An offline ingest job writes documents and chunks into one PostgreSQL database with pgvector.
+A query API takes a question and runs two separate searches (dense and full-text), fuses them by RRF in Python, and reranks them with `Qwen/Qwen3-Reranker-0.6B`.
+It then streams a cited answer from Ollama, through Ollama's native `/api/chat` endpoint (D-22).
+The LLM engine is Ollama on the dev box and on the deploy PC, which is an RTX 3060 12 GB box (Tier 1, D-18).
 Stage 2 (GraphRAG) adds graph tables to the same database and one more ranked list to the same RRF statement.
 External services: arXiv API (metadata and PDFs, 1 request per 3 s), Semantic Scholar Graph API (stage 2 citations).
 
@@ -19,21 +20,21 @@ External services: arXiv API (metadata and PDFs, 1 request per 3 s), Semantic Sc
 | Component | The one job | Owner agent | Root path | Stage |
 |---|---|---|---|---|
 | downloader | Download arXiv PDFs into `data/pdf/` under the arXiv rate limit | coding-backend | `api_main.py` | exists, kept |
-| paper-metadata | Write each downloaded paper's arXiv metadata as a `papers` row | coding-backend | `src/akita/ingest/metadata.py` | v1 |
-| schema | Define the tables, the generated tsvector column, and the indexes | coding-backend | `src/akita/ingest/init_db.sql` | v1 |
-| parse-chunk | Turn one PDF into heading-aware chunks | coding-backend | `src/akita/ingest/parse.py` | v1 |
-| index | Embed chunks and upsert them by content hash | coding-backend | `src/akita/ingest/index.py` | v1 |
-| hybrid-retriever | Return the RRF-fused top 30 chunks for a query from one SQL statement | coding-backend | `src/akita/retrieve/hybrid.py` | v1 |
-| rerank | Keep the 5 chunks the cross-encoder scores highest | coding-backend | `src/akita/retrieve/rerank.py` | v1 |
-| answer-chain | Turn a question into a cited answer or a refusal through one LCEL chain | coding-backend | `src/akita/generate/answer.py` | v1 |
-| query-api | Serve the answer chain as a streaming POST /query and a GET /health | coding-backend | `src/akita/api.py` | v1 |
-| eval | Score retrieval on the golden set and log each run | coding-aiml | `eval/run_eval.py` | v1 |
-| graph-build | Write author, citation, entity, and relation rows | coding-backend | `src/akita/graph/` | v2, AWAITING-DESIGN |
-| graph-branch | Add a third ranked list to the hybrid-retriever's RRF | coding-backend | `src/akita/retrieve/hybrid.py` | v2, AWAITING-DESIGN |
-| recommend | Rank related corpus papers for one paper, with reasons | coding-backend | `src/akita/recommend.py` | v2, AWAITING-DESIGN |
+| paper-metadata | Write each downloaded paper's arXiv metadata as a `papers` row | coding-backend | `akita/metadata.py` (planned, not built) | v1 |
+| schema | Define the tables, the generated tsvector column, and the indexes | coding-backend | `akita/schema.sql` | v1 |
+| parse-chunk | Turn one PDF into heading-aware chunks | coding-backend | `akita/ingest.py`, `akita/chunking.py` | v1 |
+| index | Embed chunks and upsert them by content hash | coding-backend | `akita/pipeline.py`, `akita/embedding.py`, `akita/storage.py` | v1 |
+| hybrid-retriever | Return the RRF-fused top 30 chunks for a query from two searches fused in Python | coding-backend | `akita/retrieval.py`, `akita/fusion.py` | v1 |
+| rerank | Keep the 5 chunks the cross-encoder scores highest | coding-backend | `akita/reranking.py` | v1 |
+| answer-chain | Turn a question into a cited answer or a refusal through plain function calls to Ollama | coding-backend | `akita/query.py`, `akita/context.py`, `akita/generation.py` | v1 |
+| query-api | Serve the answer chain as a streaming POST /query and a GET /health | coding-backend | `akita/api.py` (planned, not built) | v1 |
+| eval | Score retrieval on the golden set and log each run | coding-aiml | `evaluation/run_eval.py` | v1 |
+| graph-build | Write author, citation, entity, and relation rows | coding-backend | `akita/graph.py` (planned, not built) | v2, AWAITING-DESIGN |
+| graph-branch | Add a third ranked list to the hybrid-retriever's RRF | coding-backend | `akita/retrieval.py`, `akita/fusion.py` | v2, AWAITING-DESIGN |
+| recommend | Rank related corpus papers for one paper, with reasons | coding-backend | `akita/recommend.py` (planned, not built) | v2, AWAITING-DESIGN |
 
-`offline_main.py` stays the ingest entry point.
-It calls paper-metadata, then parse-chunk, then index, per paper.
+`scripts/offline_ingest.py` (`make ingest`) is the ingest entry point.
+It calls parse-chunk, then index, per PDF. paper-metadata (planned, not built) runs after index.
 The captain writes every component.
 "Owner agent" names the reviewer lane only.
 
@@ -43,52 +44,72 @@ The captain writes every component.
 |---|---|---|---|
 | downloader | parse-chunk | PDF files `data/pdf/<arxiv_id>.pdf` (a `/` in old-style IDs becomes `_`) | captain |
 | downloader | paper-metadata | Imported helpers from `api_main.py`: `fetch_with_backoff`, `normalize_arxiv_id`, `ATOM_NS`, `ARXIV_SEARCH_API`. No HTTP call to the running downloader. | captain |
-| paper-metadata | schema | `papers` rows keyed by `arxiv_id` | captain |
-| paper-metadata | index | Ordering: the `papers` row for an arxiv_id exists before any `chunks` row for it (foreign key) | captain |
-| parse-chunk | index | `list[Document]`: `page_content` = contextualised chunk text; metadata `arxiv_id`, `chunk_index`, `heading_text` | captain |
-| index | schema | `chunks` rows, upsert on `content_sha256` | captain |
-| hybrid-retriever | schema | One read-only SQL statement with bound parameters | captain |
-| hybrid-retriever | rerank | `list[Document]`, metadata `chunk_id`, `arxiv_id`, `paper_title`, `heading_text`, `rrf_score`, `dense_rank`, `lex_rank` | captain |
-| answer-chain | LLM engine | OpenAI-compatible `/v1/chat/completions` through `ChatOpenAI(base_url=...)` | captain |
-| query-api | answer-chain | `chain.astream({"question": ...})` | captain |
-| eval | hybrid-retriever, rerank | The same objects the API uses, called directly | captain |
-| graph-branch (v2) | hybrid-retriever | One more CTE in the same statement, fused by the same RRF. No new retriever class. | captain |
+| paper-metadata (planned) | schema | Planned `papers` rows keyed by `arxiv_id`, with `doc_id` referencing `ingested_documents` | captain |
+| index | paper-metadata (planned) | Ordering: the `ingested_documents` row for a PDF exists before its `papers` row (foreign key) | captain |
+| parse-chunk | index | `Iterator[Chunk]`: `chunk_id`, `doc_id`, `parent_id`, `text`, `embed_text`, `heading_path`, `page_no` | captain |
+| index | schema | One `ingested_documents` row and its `chunks` rows per PDF, written in one transaction; skip by `doc_id` | captain |
+| hybrid-retriever | schema | Two read-only SQL statements (dense and sparse) with bound parameters | captain |
+| hybrid-retriever | rerank | The code passes `list[FusedCandidate]` (`chunk_id`, `text`, `score`, `rank`, `sources`). The spec target element type is open (spec rerank) | captain |
+| answer-chain | LLM engine | Ollama `/api/chat` through httpx; `OLLAMA_URL` and `GENERATION_MODEL_ID` from the environment | captain |
+| query-api | answer-chain | `answer_stream(question)` (planned) over `answer_question` | captain |
+| eval | hybrid-retriever, rerank | The same functions the API uses, called directly | captain |
+| graph-branch (v2) | hybrid-retriever | One more ranked list in the same `reciprocal_rank_fusion` call. No new retriever class. | captain |
+| client | query-api | Target, not met yet: an authenticated session or token on every route; upload and delete admin-only; rate limit and bounded queue; security headers on every response (SEC-1, SEC-2, SEC-4, SEC-6, SEC-7, SEC-10, SEC-11 in spec query-api) | captain |
+| query-api | PostgreSQL | Target, not met yet: PostgreSQL binds 127.0.0.1 with `restart: unless-stopped`; the API uses a least-privilege role, not the superuser (SEC-8) | captain |
+| query-api | Ollama | Target: Ollama binds 127.0.0.1 only; `OLLAMA_URL` is localhost (SEC-12, D-25) | captain |
+| operator | downloader | Target: `api_main.py` has no authentication, so it never binds a public interface; arXiv over https, `defusedxml`, `%PDF-` and size check before write (SEC-13, SEC-14) | captain |
 
 ## Data model (v1)
 
 This is the contract.
+The code is the data model (D-27): `akita/schema.sql`.
 The captain writes the SQL.
 
-`papers`
+`index_metadata`
 
 | Column | Type | Rule |
 |---|---|---|
-| arxiv_id | TEXT | PRIMARY KEY, normalised without version suffix |
-| title | TEXT | NOT NULL |
-| authors | TEXT[] | NOT NULL, in arXiv order |
-| abstract | TEXT | NOT NULL |
-| published | DATE | NOT NULL |
-| updated | DATE | NULL |
-| categories | TEXT[] | NOT NULL |
-| pdf_sha256 | TEXT | NOT NULL |
+| key | TEXT | PRIMARY KEY; `embedding_model` and `embedding_dim` |
+| value | TEXT | NOT NULL |
+| updated_at | TIMESTAMPTZ | NOT NULL DEFAULT now() |
+
+`ingested_documents`
+
+| Column | Type | Rule |
+|---|---|---|
+| doc_id | TEXT | PRIMARY KEY; SHA-256 of the PDF bytes |
+| source_path | TEXT | NOT NULL; UNIQUE; path relative to the corpus root |
+| chunk_count | INTEGER | NOT NULL |
 | ingested_at | TIMESTAMPTZ | NOT NULL DEFAULT now() |
 
 `chunks`
 
 | Column | Type | Rule |
 |---|---|---|
-| id | BIGSERIAL | PRIMARY KEY |
-| arxiv_id | TEXT | NOT NULL REFERENCES papers ON DELETE CASCADE |
-| chunk_index | INT | NOT NULL; UNIQUE (arxiv_id, chunk_index) |
-| paper_title | TEXT | NOT NULL; a copy of papers.title, because a generated column cannot read another table |
-| heading_text | TEXT | NOT NULL DEFAULT ''; heading path joined with " > " at ingest, because array_to_string is STABLE and cannot appear in a generated column (measured, D-4) |
-| content | TEXT | NOT NULL; the contextualised chunk text from the loader |
-| content_sha256 | TEXT | NOT NULL UNIQUE; SHA-256 of arxiv_id, chunk_index, and content (D-14) |
-| embedding | vector(384) | NOT NULL; bge-small-en-v1.5 of paper_title + newline + content |
-| tsv | tsvector | GENERATED ALWAYS AS (weights A title, B heading_text, C content, config 'english') STORED |
-| created_at | TIMESTAMPTZ | NOT NULL DEFAULT now() |
+| chunk_id | TEXT | PRIMARY KEY; `<doc_id>:<index>`, index zero-padded to 5 digits |
+| doc_id | TEXT | NOT NULL REFERENCES ingested_documents ON DELETE CASCADE |
+| parent_id | TEXT | NOT NULL; the enclosing section, for parent expansion |
+| text | TEXT | NOT NULL; the cleaned chunk text |
+| heading_path | TEXT[] | NOT NULL; headings from the document root to the chunk |
+| page_no | INTEGER | NULL; first page of the chunk |
+| embedding | vector(1024) | NOT NULL; `Qwen/Qwen3-Embedding-0.6B` of the heading-prefixed chunk text, unit length |
+| tsv | tsvector | GENERATED ALWAYS AS (to_tsvector('english', text)) STORED |
 
-Indexes: HNSW on `embedding vector_cosine_ops`; GIN on `tsv`.
+Indexes: HNSW on `embedding vector_cosine_ops` (m 16, ef_construction 128); GIN on `tsv`; B-tree on `parent_id` and on `doc_id`.
+
+`papers` (planned, not built; spec paper-metadata)
+
+| Column | Type | Rule |
+|---|---|---|
+| arxiv_id | TEXT | PRIMARY KEY, normalised without version suffix; a planned field only |
+| doc_id | TEXT | NOT NULL REFERENCES ingested_documents ON DELETE CASCADE |
+| title | TEXT | NOT NULL |
+| authors | TEXT[] | NOT NULL, in arXiv order |
+| abstract | TEXT | NOT NULL |
+| published | DATE | NOT NULL |
+| updated | DATE | NULL |
+| categories | TEXT[] | NOT NULL |
+| ingested_at | TIMESTAMPTZ | NOT NULL DEFAULT now() |
 
 ## Data model (v2 additions, stage 2)
 
@@ -100,7 +121,7 @@ No v1 column changes.
 | authors | One row per normalised author name | UNIQUE (name_norm) |
 | paper_authors | Paper to author, with position | FK papers ON DELETE CASCADE |
 | citations | citing arxiv_id to cited work (Semantic Scholar paperId, arXiv ID if any, title) | FK citing paper ON DELETE CASCADE; cited_arxiv_id NULL when the cited work is outside arXiv |
-| entities | Extracted Method, Task, Dataset, Metric | CHECK on type; UNIQUE (type, name_norm); embedding vector(384) of the name |
+| entities | Extracted Method, Task, Dataset, Metric | CHECK on type; UNIQUE (type, name_norm); embedding vector(1024) of the name (`Qwen/Qwen3-Embedding-0.6B`) |
 | chunk_entities | Chunk mentions entity | PRIMARY KEY (chunk_id, entity_id); FK chunks ON DELETE CASCADE |
 | relations | entity to entity, typed, with the evidence chunk | FK evidence chunk ON DELETE CASCADE |
 | extraction_runs | Which chunk was extracted with which model, prompt hash, and schema version | UNIQUE (chunk_id, model, prompt_sha256); makes extraction idempotent |
@@ -111,20 +132,24 @@ No v1 column changes.
 ### Ingest path (v1)
 
 1. The captain runs `run_search.sh` → `api_main.py` downloads PDFs to `data/pdf/`.
-2. `offline_main.py` lists `data/pdf/*.pdf`.
-3. paper-metadata takes the flock `/tmp/arxiv_downloader_search.lock`, sends one arXiv `id_list` request per 50 IDs (3 s apart), and upserts `papers` rows.
-4. For each paper whose `pdf_sha256` changed or that has no chunks: parse-chunk runs `DoclingLoader(export_type=DOC_CHUNKS, chunker=HybridChunker(tokenizer=bge-small, max_tokens=512))`.
-5. index deletes the paper's old chunks, embeds the new ones with fastembed on the CPU, and inserts them in one transaction per paper.
+2. `scripts/offline_ingest.py` (`make ingest`) walks `--data-root ./data` recursively (`corpus.iter_pdfs`), in sorted path order.
+3. It stops with exit code 2 if `index_metadata` names another embedder, unless `--reindex` is given.
+4. For each PDF whose `doc_id` (SHA-256 of the bytes) is not in `ingested_documents`: parse-chunk parses it with Docling and chunks it with `HybridChunker` (tokenizer of `Qwen/Qwen3-Embedding-0.6B`, 512 tokens).
+5. index embeds the chunks with sentence-transformers `Qwen/Qwen3-Embedding-0.6B` (GPU on Tier 1, CPU on Tier 0), then deletes the document's old chunks and inserts the new ones in one transaction per document.
 6. Postgres computes `tsv` and updates the HNSW and GIN indexes.
-7. The run prints a report: papers ok, papers failed with the reason, chunks written.
+7. The run prunes documents whose file is gone, writes `index_metadata` after a clean run, and logs the totals: processed, skipped, failed, chunks.
+8. paper-metadata (planned, not built) takes the flock `/tmp/arxiv_downloader_search.lock`, sends one arXiv `id_list` request per 50 IDs (3 s apart), and upserts `papers` rows.
 
 ### Query path (v1)
 
 1. POST /query with `{"question": "..."}`.
-2. hybrid-retriever embeds the question (fastembed, CPU) and runs one statement in one transaction:
-   `SET LOCAL hnsw.ef_search = 100`, then a dense CTE (top 50 by cosine distance), a lexical CTE (top 50 by `ts_rank` where `tsv @@ websearch_to_tsquery('english', :q)`), UNION ALL, GROUP BY chunk id, score = sum of 1/(60 + rank), top 30.
-3. rerank scores the 30 (question, chunk) pairs with bge-reranker-base on the CPU and keeps 5.
-4. answer-chain numbers the 5 chunks [1] to [5] with arXiv ID and heading, fills the prompt from `prompts/answer.md`, and streams from `ChatOpenAI(base_url=<engine>)`.
+2. hybrid-retriever embeds the question with `Qwen/Qwen3-Embedding-0.6B` and runs two separate searches:
+   dense (transaction-local `hnsw.ef_search` 200, top 100 by cosine distance) and sparse (top 100 by `ts_rank_cd` where `tsv @@ websearch_to_tsquery('english', :q)`).
+   `reciprocal_rank_fusion` in Python scores each chunk as the sum of 1/(60 + rank) and keeps the top 30 (D-23).
+3. rerank scores the 30 (question, chunk) pairs with `Qwen/Qwen3-Reranker-0.6B` (GPU on Tier 1, batch 4) and keeps 5.
+4. answer-chain expands the 5 chunks to their sections within 4600 tokens, numbers them [1] to [5] with source and heading, builds the prompt from `SYSTEM_PROMPT`, and calls Ollama `/api/chat` (`num_ctx` 6656, `num_predict` 384).
+   The code still holds the old values (`retrieve_k` 50, `ef_search` 100, `fuse_k` 50, `context_k` 5, `max_context_tokens` 8000, `num_ctx` 10240, `num_predict` none, rerank batch 16, timeout 180 s).
+   The author must apply D-23.
 5. query-api streams the text as chunked `text/plain`, then appends the cited-paper list (arXiv ID and title) built from the labels the answer used.
 6. If the model output has no valid label, or the retriever returned 0 chunks, the API sends the fixed refusal text.
 
@@ -134,14 +159,14 @@ No v1 column changes.
 2. graph-build fetches references from Semantic Scholar per arXiv ID (API key, 1 request per second) and writes `citations` (no LLM).
 3. graph-build extracts entities and relations per chunk with `with_structured_output(<Pydantic schema>)` on the extraction model (D-10, D-11), skipping chunks already in `extraction_runs` for the same model and prompt hash.
 4. graph-build normalises names (lower case, strip punctuation, alias table) and upserts `entities`, `chunk_entities`, `relations`.
-5. graph-build embeds each new entity name with the same bge-small model.
+5. graph-build embeds each new entity name with the same `Qwen/Qwen3-Embedding-0.6B` model.
 6. Only for R-GRAPH-3: a batch job builds an entity co-occurrence graph from `chunk_entities`, runs community detection in Python, and writes community summaries with the LLM.
 
 ### Query path (v2, local search)
 
 1. Link the question to entities: nearest `entities.embedding` to the question embedding (top 10, cosine distance under a threshold set from the eval) plus exact `name_norm` matches on question tokens.
 2. Graph CTE: chunks that mention the linked entities, ranked by the number of linked entities they mention, then by best entity similarity.
-3. The graph CTE joins the same UNION ALL as a third branch, with the same k = 60 (C-7).
+3. The graph search adds a third ranked list to the same `reciprocal_rank_fusion` call, with the same k = 60 (C-7).
 4. Rerank and generation stay unchanged.
 5. For each cited paper, the answer adds its related corpus papers (shared entities, shared references, citations) as "see also".
 
@@ -156,38 +181,41 @@ This follows the Microsoft GraphRAG global-search pattern (verified via Context7
 The deploy target is Tier 1 (D-18, 2026-10-13).
 Q-3 to Q-7 are still open.
 Tiers 2 and 3 stay in the table as upgrade and batch options.
-Every v1 component runs on Tier 0, and moving up a tier changes config only: `llm.base_url`, `llm.model`, and the engine flags.
-The embedder and the reranker run on the CPU at every tier (D-5), so the GPU budget is the LLM alone.
+Every v1 component runs on Tier 0, and moving up a tier changes config only: `OLLAMA_URL`, `GENERATION_MODEL_ID`, the `uv` extra (`cpu` or `gpu`), and the Ollama server settings.
+On Tier 1 the embedder and the reranker share the GPU with the LLM (D-19).
+The shared VRAM budget is in D-23.
+On Tier 0 the embedder and the reranker run on the CPU in float32.
 All model sizes and KV costs were measured on 2026-09-27 from the Hugging Face API and each model's `config.json` (D-8).
 GiB = 2^30 bytes.
 Rows marked [Guessing] are estimates to measure, not measurements.
 
 | Tier | Hardware (assumed, except Tier 1) | Engine | Generation model (options; captain picks) | Extraction model for stage 2 (options) | Role |
 |---|---|---|---|---|---|
-| 0 CPU dev | This WSL2 box: no GPU, 7 GB RAM, 12 threads | Ollama | Recommended: `llama3.2:3b` (dev only, Q-10). Option: `qwen3:8b` (already pulled, 5.2 GB, tight) | Probe only (G-0): `qwen3:8b` on 20 chunks, with other services stopped | Build, test, eval baseline (retrieval metrics do not depend on the LLM) |
-| 1 GPU 12 GB (deploy target, D-18) | RTX 3060 12 GB, Ryzen 5 5600 (6 cores, 12 threads), 32 GB DDR4-3200, 2 TB NVMe | Ollama (1-3 users) or vLLM (more users) | Default kept from decisions.md: `hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4`. Option: `Qwen/Qwen3-8B-AWQ` | Serving 8B model is the quality risk (RK-2); prefer Tier 3 or Q-11 | Serve the MVP |
-| 2 GPU 24 GB | e.g. RTX 3090/4090 24 GB, 32 GB RAM | vLLM | Options: Llama-3.1-8B AWQ (many users), `Qwen/Qwen3-14B-AWQ` (stronger, 9 sequences of 8192) | `Qwen/Qwen3-32B-AWQ` offline, 4k context, 1 sequence | Serve, and run extraction overnight |
-| 3 HPC cluster | Q-4: assumed SLURM, 40-80 GB GPUs, Apptainer, no services | vLLM inside a batch job | Not a serving tier (non-goal) | `Qwen/Qwen3-32B-AWQ` on one 40 GB GPU, or `hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4` on one 80 GB GPU or 2 x 40 GB with tensor parallel 2 | Batch: Docling parse of large corpora, extraction, community summaries |
+| 0 CPU dev | This WSL2 box: no GPU, 7 GB RAM, 12 threads | Ollama | `qwen3:4b-instruct` (D-21; set the full tag `qwen3:4b-instruct-2507-q4_K_M`) | Probe only (G-0): `qwen3:8b` on 20 chunks, with other services stopped | Build, test, eval baseline (retrieval metrics do not depend on the LLM) |
+| 1 GPU 12 GB (deploy target, D-18) | RTX 3060 12 GB, Ryzen 5 5600 (6 cores, 12 threads), 32 GB DDR4-3200, 2 TB NVMe | Ollama (D-22) | `qwen3:8b` (D-19); the challenger `qwen3.5:9b` replaces it only if it passes the A/B test | Serving 8B model is the quality risk (RK-2); prefer Tier 3 or Q-11 | Serve the MVP |
+| 2 GPU 24 GB | e.g. RTX 3090/4090 24 GB, 32 GB RAM | Ollama (D-22) | `qwen3:8b`, or `qwen3:14b` (Q4_K_M, 9.3 GB, D-24) | `qwen3:14b` offline (D-24) | Serve, and run extraction overnight |
+| 3 HPC cluster | Q-4: assumed SLURM, 40-80 GB GPUs, Apptainer, no services | Ollama inside a batch job | Not a serving tier (non-goal) | `qwen3:14b` (D-24); a larger Qwen3 tag only after G-0 shows the need | Batch: Docling parse of large corpora, extraction, community summaries |
 
-### vRAM budget per tier (LLM only)
+### vRAM budget, Tier 1 (Ollama, one shared card)
 
-KV cache = (utilisation x card) - weights - activations.
-Tokens = KV GiB x 1024 / MiB per token.
-`--max-model-len 8192` is mandatory for Llama 3.1 (old plan E4, still valid); Qwen3 defaults to 40,960 and needs the same flag.
+The old vLLM table is removed (D-22, D-28).
+The values come from D-23, with the KV cache in q8_0 (D-28).
+All values are estimates until SL-5 measures them.
+KV GiB = num_ctx x 0.0703 / 1024 at q8_0, or x 0.1406 / 1024 at f16 (Qwen3-8B: 36 layers x 8 KV heads x 128 dims).
 
-| Tier and model | Weights (GiB) | --gpu-memory-utilization | vLLM share (GiB) | Activations and CUDA graphs [Guessing] | KV cache (GiB) | MiB per token | Tokens in KV | Full 8192 sequences |
-|---|---|---|---|---|---|---|---|---|
-| T1 Llama-3.1-8B AWQ | 5.34 | 0.90 of 12 | 10.8 | 0.8 | 4.66 | 0.125 | 38,170 | 4 |
-| T1 Qwen3-8B AWQ | 5.68 | 0.90 of 12 | 10.8 | 0.8 | 4.32 | 0.141 | 31,370 | 3 |
-| T1 Qwen3-14B AWQ | 9.29 | 0.90 of 12 | 10.8 | 0.8 | 0.71 | 0.156 | 4,650 | 0 (does not fit) |
-| T2 Llama-3.1-8B AWQ | 5.34 | 0.90 of 24 | 21.6 | 0.8 | 15.46 | 0.125 | 126,650 | 15 |
-| T2 Qwen3-14B AWQ | 9.29 | 0.90 of 24 | 21.6 | 0.8 | 11.51 | 0.156 | 75,440 | 9 |
-| T2 Qwen3-32B AWQ | 18.00 | 0.90 of 24 | 21.6 | 1.0 | 2.60 | 0.25 | 10,650 | 1 |
-| T3 Qwen3-32B AWQ | 18.00 | 0.90 of 40 | 36.0 | 1.0 | 17.00 | 0.25 | 69,630 | 8 |
-| T3 Llama-3.1-70B AWQ | 37.04 | 0.90 of 80 | 72.0 | 1.5 | 33.46 | 0.3125 | 109,640 | 13 |
+| Item | GiB at q8_0 (default) | GiB at f16 (only after a measurement shows room) |
+|---|---|---|
+| Fixed: Ollama context 0.3 + `qwen3:8b` weights 4.84 + compute 0.6 + akita context 0.4 + embedder 1.21 + reranker weights 1.11 | 8.46 | 8.46 |
+| KV cache at `num_ctx` 6656 | 0.46 | 0.91 |
+| Rerank activations at batch 4 (worst case 0.249 per pair) | 1.00 | 1.00 |
+| Total | 9.92 of about 11.7 usable | 10.37 of about 11.7 usable |
+| Free (C2 needs at least 1.0) | 1.78 | 1.33 |
 
-The remaining 10% of each card holds the CUDA context and driver.
-Nothing else loads on the GPU (D-5), so the old plan's startup-order OOM trap (E3) no longer applies.
+Tiers 2 and 3 have no budget yet.
+Compute one with D-23 FORMULAS when a tier is chosen.
+
+On Tier 1 the embedder and the reranker also load on the GPU (D-19).
+Ollama allocates only what its model needs, so the start order does not cause the old plan's OOM trap (E3) (D-22).
 Start order stays Postgres → LLM engine → query API, because the API's /health checks both.
 
 ### RAM budget, Tier 0 (7 GB), serving mode
@@ -196,11 +224,11 @@ Start order stays Postgres → LLM engine → query API, because the API's /heal
 |---|---|---|
 | OS and WSL overhead | about 1.0 GB | [Guessing] |
 | PostgreSQL 16 | about 0.3 GB | [Guessing], small corpus |
-| bge-small-en-v1.5 ONNX | 0.13 GB | model file size, old plan |
-| bge-reranker-base ONNX fp32 | about 1.1 GB | model file size 1.04 GB, old plan |
+| `Qwen/Qwen3-Embedding-0.6B` float32 (sentence-transformers) | about 2.4 GB | estimate, D-21 |
+| `Qwen/Qwen3-Reranker-0.6B` float32 (sentence-transformers CrossEncoder) | about 2.4 GB | estimate, D-21 |
 | query-api Python process | about 0.5 GB | [Guessing] |
-| Ollama llama3.2:3b Q4 plus context | about 2.5 GB | [Guessing]; measure in SL-0 |
-| Total | about 5.5 GB of 7 GB | |
+| Ollama `qwen3:4b-instruct` Q4_K_M plus context | about 2.5 GB plus the KV cache | model file 2.5 GB (D-21); measure in SL-0 |
+| Total | about 9.1 GB of 7 GB: it does not fit | D-21: run ingest with Ollama stopped, and use a smaller num_ctx on Tier 0 |
 
 Docling ingest pulls torch and layout models.
 Run ingest with the query API and Ollama stopped.
@@ -217,11 +245,11 @@ SL-0 records its peak RSS (AS-1).
 | Storage | Lexar NM790 2 TB M.2 NVMe Gen 4 |
 | PSU | MSI MAG A650GL 650 W 80+ Gold |
 
-The GPU holds only the LLM (D-5), so the T1 rows of the vRAM budget table apply without change.
-The embedder, the reranker, PostgreSQL, and the query API use the CPU and the 32 GB of RAM.
-The Tier 0 items other than the LLM add up to about 3 GB, so RAM is not the limit on this PC.
+The GPU holds the LLM, the embedder, and the reranker (D-19).
+The VRAM budget and the rerank batch size are in D-23.
+PostgreSQL and the query API use the CPU and the 32 GB of RAM, so RAM is not the limit on this PC.
 [Guessing] Docling ingest can run while the PC serves queries; SL-5 measures the peak RSS of both together.
-The D-5 rerank estimate (1-3 s for 30 passages) assumed a 6-core CPU, which this PC has; SL-5 measures it again on this CPU.
+D-23 estimates the rerank time on the GPU (0.067 s per pair at batch 4, slow end); SL-5 measures it.
 
 ### Hardware questions for the captain
 
@@ -270,6 +298,16 @@ Summary:
 | D-16 | CORRECTION: the Llama 3.1 AWQ repository is not gated today | CORRECTION | n/a |
 | D-17 | /query streams chunked text/plain, not SSE | PROPOSED | two-way |
 | D-18 | Deploy target is Tier 1: RTX 3060 12 GB, Ryzen 5 5600, 32 GB RAM | ACCEPTED | one-way after purchase |
+| D-19 | Tier 1 models: Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B, `qwen3:8b` on Ollama | ACCEPTED | one-way (embedder after SL-2), two-way (others) |
+| D-20 | Deploy GPU confirmed as RTX 3060 12 GB; full parts list; headless Ubuntu 26.04 LTS Server | ACCEPTED | one-way after purchase |
+| D-21 | Tier 0 dev LLM: `qwen3:4b-instruct` on Ollama | ACCEPTED | two-way |
+| D-22 | Ollama is the LLM engine on every tier; Tier 1 server settings (KV cache q8_0) | ACCEPTED | two-way |
+| D-23 | Query parameters at their maximum for the RTX 3060 under C1-C3 | ACCEPTED | two-way |
+| D-24 | Stage 2 extraction: `qwen3:14b` on the deploy server, one night at a time | ACCEPTED | two-way |
+| D-25 | Deploy host setup on headless Ubuntu 26.04 LTS Server; Secure Boot stays on | ACCEPTED | two-way |
+| D-26 | One fixed refusal sentence, in the prompt and in the code | ACCEPTED | two-way |
+| D-27 | Docs follow the code: Ollama `/api/chat`, D-23 values, rerank target signature, Qwen models, code data model, recursive corpus walk | ACCEPTED | two-way |
+| D-28 | KV cache q8_0 first; papers after index; rerank types and `rerank_batch_size`; old plan files to Ollama and Qwen3 | ACCEPTED | two-way |
 
 ### D-17 — /query streams chunked text/plain
 
@@ -287,6 +325,9 @@ REVISIT_IF:   A browser front end is built (then SSE behind a named tunnel or a 
 
 ## Rejected alternatives
 
+Historical record.
+These rows keep the names that were rejected, so they still name LangChain, vLLM, and fastembed.
+
 | Alternative | Why rejected | What would change our mind |
 |---|---|---|
 | Qdrant (old plan) | Captain decision D-3 | n/a |
@@ -303,6 +344,7 @@ REVISIT_IF:   A browser front end is built (then SSE behind a named tunnel or a 
 ## Obsolete files and decisions
 
 The old files stay unchanged (the captain's rule).
+Historical record: the rows keep the old names on purpose.
 This list says which of their parts no longer bind.
 
 | File | Part | Status | Replaced by |
@@ -313,7 +355,7 @@ This list says which of their parts no longer bind.
 | `data/pure-roaming-gem.md` | A1 (the RTX 3060 is the deploy target) | Valid again | D-18 |
 | same | A4 plain Python, no LangChain | Reversed | D-1 |
 | same | Part 2 Qdrant hybrid: named vectors, `Qdrant/bm25` sparse vectors, server-side RRF, `query_points` with `Prefetch` and `FusionQuery` | Obsolete | D-3, D-4 |
-| same | Part 3 A `qdrant-client`, `fastembed` sparse role, `pydantic-settings` config rewrite | `qdrant-client` obsolete; fastembed kept for dense and rerank only; config stays in `config.yaml` | D-3 |
+| same | Part 3 A `qdrant-client`, `fastembed` sparse role, `pydantic-settings` config rewrite | `qdrant-client` obsolete; fastembed kept for dense and rerank only; config comes from the environment through `akita/config.py` (the old YAML config file is deleted) | D-3 |
 | same | Part 3 C Qdrant in Docker, `QdrantClient(path=...)` | Obsolete | D-3 |
 | same | Optional group `gpu = fastembed-gpu` | Not needed | D-5 |
 | same | E3 and the "Startup order (hard requirement)" with Qdrant first and the embedder on the GPU | Obsolete; new order Postgres → LLM engine → API, nothing but the LLM on the GPU | D-5 |
@@ -329,10 +371,8 @@ This list says which of their parts no longer bind.
 | same | Still valid: the depth rule, two gates per phase (code gate and knowledge gate at 80%), evaluation before reranking, never cut ingestion or evaluation, the three traps | Kept | 04-build-order.md reuses them |
 | `decisions.md` | The three model names | Kept as Tier 1 defaults | D-8 |
 | `README.md` | Frameworks list names LlamaIndex; default port 8080 | LlamaIndex unused; port wrong (5001 per run_search.sh) | captain edits |
-| `CLAUDE.md` | Pipeline line and "known broken state" | Still accurate; add "LangChain, Postgres full-text + pgvector RRF" when the captain next edits it | captain edits |
-| `src/akita/ingest/extract.py` | Whole file | Replaced by `parse.py` (spec parse-chunk); delete when parse-chunk lands | parse-chunk |
-| `src/akita/ingest/index.py` | `load_data`, `chunk_md`, `init_db` | Delete when parse-chunk lands (design review finding) | parse-chunk, schema |
-| `src/akita/ingest/init_db.sql` | pgvector direction | Kept. Its bugs remain until SL-0: `embedding` declared twice, `TIMESTAMPZ`, `VECTOR(1536)` against 384 dimensions, no papers table, no tsv column | spec schema |
+| `CLAUDE.md` | akita/ pipeline description | Accurate: it names Postgres + pgvector, RRF, the Qwen3 models, and Ollama | none |
+| v1 stubs under the old `src/` package: `ingest/extract.py`, `ingest/index.py`, `ingest/init_db.sql` | Whole files | Deleted in commit `0afea23` | `akita/ingest.py`, `akita/chunking.py`, `akita/pipeline.py`, `akita/schema.sql` |
 | `pyproject.toml` | Package discovery `where = ["."]` | Wrong (code is in `src/`); captain fixes in SL-0 | spec schema notes |
 | `api_main.py` | Kept unchanged. Known defect: its docstring says downloads stream to disk, but `run_download` writes `response.content` after buffering the full response. | Kept; defect logged as KD-2 | |
 
@@ -344,9 +384,9 @@ The captain writes all code, so the debt is in the services and models AKITA dep
 | Item | What was skipped | Why acceptable | Trigger that forces the captain to learn it |
 |---|---|---|---|
 | Docling layout models (BUY) | How the PDF layout and table models work | Parsing quality is visible in printed chunks | A golden question fails because a table or two-column page parsed wrongly |
-| LangChain LCEL internals (BUY) | How Runnables stream and batch | The chain is 5 steps; the retriever and prompt are ours | A streaming bug, or an upgrade that changes a metric (D-1 REVISIT_IF) |
-| bge-small and bge-reranker internals (BUY) | Model training and ONNX export | Retrieval metrics measure them end to end | A model swap is proposed |
-| LLM engines Ollama and vLLM (BUY) | PagedAttention, quantisation kernels | The old learning guide Phase 7 covers them when SL-5 starts | SL-5 on a GPU tier |
+| Ollama `/api/chat` streaming (BUY) | How the runner batches, schedules, and streams NDJSON | The pipeline is plain function calls; the prompt and the citation check are ours | A streaming bug, or an Ollama upgrade that changes a metric (RK-8) |
+| Qwen3-Embedding and Qwen3-Reranker internals (BUY) | Model training and the CrossEncoder yes/no logit head | Retrieval metrics measure them end to end | A model swap is proposed |
+| Ollama runner (BUY) | llama.cpp kernels, GGUF quantisation, KV cache types | The old learning guide Phase 7 covers them when SL-5 starts | SL-5 on a GPU tier |
 | ranx metric implementations (BUY) | Metric code | Knowledge gate requires stating what each metric hides | Before SL-2 closes (knowledge gate) |
 | arXiv and Semantic Scholar APIs (BUY) | Data provenance and coverage | Coverage is reported per run | Semantic Scholar resolves under 70% (D-12) |
 | Community detection (BUY, v2) | Leiden and Louvain algorithms | Only needed for R-GRAPH-3 | R-GRAPH-3 promotion |

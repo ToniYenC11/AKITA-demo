@@ -12,7 +12,7 @@ Each risk has a mitigation or an explicit acceptance.
 | 5 | RK-5 | The deploy PC is not ready, or the extraction hardware (Q-4, Q-11) stays undecided past the MVP, so SL-5 and stage 2 extraction block. | schedule | The serving hardware is decided: RTX 3060 12 GB, Tier 1 (D-18). Every v1 slice runs on Tier 0. The MVP ships on the dev box through a tunnel. G-0 gives the captain the model-size evidence for Q-4 and Q-11. |
 | 6 | RK-6 | Docling needs more than the 7 GB dev box has on some PDFs. | platform | SL-0 records peak RSS. Run ingest with Ollama and the API stopped. Fallback: ingest on the deploy PC (32 GB RAM, D-18), on the HPC cluster (batch), or with Docling OCR off. |
 | 7 | RK-7 | The quick tunnel buffers or breaks chunked streaming. | demo | Tested in SL-0. Fallback: a named Cloudflare tunnel (free account) or an in-person LAN demo. |
-| 8 | RK-8 | LangChain upgrades change behaviour silently. | maintenance | Pin versions in uv.lock; re-run the eval after upgrades (D-1 REVISIT_IF). |
+| 8 | RK-8 | Ollama, sentence-transformers, or Qwen3 model tag upgrades change behaviour silently. | maintenance | Pin Python versions in uv.lock; pin full Ollama model tags (D-21); re-run the eval after upgrades. |
 | 9 | RK-9 | Exposing the dev box through a public tunnel lets strangers load it. | security | The tunnel runs only during a demo; no data beyond public papers is reachable; no write endpoint exists on the query API. |
 | 10 | RK-10 | Paper licences forbid showing full text outside the institution. | compliance | Q-15 owned by the adviser or institution. Default: no public deployment. Not legal advice. |
 

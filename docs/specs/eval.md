@@ -3,8 +3,8 @@
 ```
 COMPONENT:     eval
 OWNER_AGENT:   coding-aiml (review lane; the captain writes the code)
-ROOT:          eval/run_eval.py, eval/golden_set.jsonl
-STAGE:         AWAITING-IMPL
+ROOT:          evaluation/run_eval.py, eval/golden_set.jsonl
+STAGE:         AWAITING-REVIEW
 IMPLEMENTS:    R-EVAL-1, R-RET-1 (a, b, d)
 DEPENDS_ON:    hybrid-retriever, rerank
 DECISIONS:     D-4, D-14, constraint C-6
@@ -25,7 +25,7 @@ DECISIONS:     D-4, D-14, constraint C-6
 ## Interface
 
 ```
-uv run python eval/run_eval.py [--note "what changed"]
+uv run python evaluation/run_eval.py [--note "what changed"]
 ```
 
 ## Error cases

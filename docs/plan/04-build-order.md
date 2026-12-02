@@ -87,7 +87,7 @@ Stage 2 cut order when its own plan runs 50% over: G-5 first, then G-4, then the
 | SL-1 | PostgreSQL full-text search (tsvector, tsquery, ts_rank) and reciprocal rank fusion |
 | SL-2 | Retrieval evaluation metrics (Recall@k, MRR, nDCG) |
 | SL-3 | Bi-encoders against cross-encoders |
-| SL-4 | LangChain LCEL and grounded generation with citations |
-| SL-5 | LLM serving: quantisation, KV cache, vLLM engine arguments |
+| SL-4 | Grounded generation with citations through Ollama /api/chat (Qwen3, think off, refusal text) |
+| SL-5 | LLM serving on Ollama: quantisation (Q4_K_M), KV cache type (q8_0, f16), num_ctx, server settings |
 | G-2 | Knowledge-graph extraction with structured output |
 | G-3 | GraphRAG local search |

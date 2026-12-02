@@ -34,10 +34,10 @@ The plan in `docs/` is the source of truth for the agents, including the GraphRA
 - `docs/plan/STATE.json`, `docs/plan/experiments.jsonl` — planning state and experiment log.
 - `docs/specs/*.md` — one spec per component. `docs/qa/test-plan.json` — QA rows.
 
-The docs were written before the current `akita/` code.
-Where docs and code disagree on stack or models, the code is the current state.
-Example: the docs name LangChain, fastembed, and bge models; the code uses sentence-transformers, Qwen3 models, and Ollama.
-Flag each disagreement to the captain. Do not silently pick one.
+D-27 and D-28 aligned the docs with the code: Ollama, Qwen3 models, the `akita/schema.sql` tables, and the D-23 values.
+Some specs are targets the code does not meet yet (D-23/D-28 values, the rerank signature, the SEC-* security items); each says so in one line.
+LangChain, vLLM, and fastembed stay only in history rows and the demo docs.
+Flag each disagreement between docs and code to the captain. Do not silently pick one.
 
 `docs/diagrams/` is git-ignored. Diagrams stay local only.
 

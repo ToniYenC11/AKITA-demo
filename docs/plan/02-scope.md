@@ -6,9 +6,9 @@ Tech-lead does not treat them as accepted until the captain marks them.
 ## v1 — the MVP (5 items)
 
 1. R-ING-1: Ingest arXiv PDFs into Postgres chunks with metadata, idempotently.
-2. R-RET-1: Hybrid retrieval (pgvector + Postgres full-text, RRF in one SQL statement) and a CPU reranker.
+2. R-RET-1: Hybrid retrieval (pgvector + Postgres full-text, two searches fused by RRF in Python) and the Qwen3 reranker.
 3. R-EVAL-1: A golden set of at least 30 questions and a baseline in experiments.jsonl.
-4. R-GEN-1: A cited answer or a fixed refusal, through a LangChain LCEL chain.
+4. R-GEN-1: A cited answer or a fixed refusal, through a direct Ollama `/api/chat` call.
 5. R-API-1: A streaming POST /query and GET /health that a named outsider uses from their own device.
 
 ## v2 — the final product stage (GraphRAG), each with its promotion trigger
