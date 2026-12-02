@@ -4,7 +4,7 @@
 COMPONENT:     llm-ab-test
 OWNER_AGENT:   coding-aiml
 ROOT:          evaluation/ab_llm.py, evaluation/ab_runs/
-STAGE:         AWAITING-IMPL
+STAGE:         AWAITING-REVIEW
 IMPLEMENTS:    R-GEN-1 (a, b, c) as a comparison between two generators
 DEPENDS_ON:    index, hybrid-retriever, rerank, answer-chain (akita/query.py, akita/context.py, akita/generation.py)
 DECISIONS:     D-19, D-22, D-23, D-26, C-6

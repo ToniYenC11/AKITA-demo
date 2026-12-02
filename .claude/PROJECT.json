@@ -111,6 +111,13 @@
         "code": "evaluation/run_eval.py"
       },
       {
+        "name": "llm-ab-test",
+        "owner_agent": "coding-aiml",
+        "stage": "AWAITING-REVIEW",
+        "spec": "docs/specs/llm-ab-test.md",
+        "code": "evaluation/ab_llm.py"
+      },
+      {
         "name": "graph-build",
         "owner_agent": "coding-backend",
         "stage": "AWAITING-DESIGN",

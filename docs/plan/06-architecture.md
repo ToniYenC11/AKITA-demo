@@ -308,6 +308,7 @@ Summary:
 | D-26 | One fixed refusal sentence, in the prompt and in the code | ACCEPTED | two-way |
 | D-27 | Docs follow the code: Ollama `/api/chat`, D-23 values, rerank target signature, Qwen models, code data model, recursive corpus walk | ACCEPTED | two-way |
 | D-28 | KV cache q8_0 first; papers after index; rerank types and `rerank_batch_size`; old plan files to Ollama and Qwen3 | ACCEPTED | two-way |
+| D-29 | Golden set is `evaluation/golden.yaml`; `llm-ab-test` component; production accepts admin uploads | ACCEPTED | two-way |
 
 ### D-17 — /query streams chunked text/plain
 

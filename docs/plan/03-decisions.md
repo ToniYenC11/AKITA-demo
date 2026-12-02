@@ -756,3 +756,24 @@ VERIFIED:     2026-12-02: D-22, D-23, and D-27 read again. KV arithmetic from D-
               akita/query.py has no rerank_batch_size; akita/reranking.py uses RERANK_BATCH_SIZE 16.
 REVISIT_IF:   SL-5 measures free VRAM at q8_0 above 1.0 GiB plus the f16 extra (0.46 GiB at num_ctx 6656); or A/B or eval results show a q8_0 quality loss.
 ```
+
+### D-29 — Golden set follows the code, llm-ab-test component, production uploads
+
+```
+STATUS:       ACCEPTED (captain, 2026-12-02).
+SUPERSEDES:   The eval.md golden set format eval/golden_set.jsonl (JSONL with arxiv_id fragments and grades).
+              The "if the API accepts uploads" conditions on SEC-2, SEC-6, and SEC-11 in query-api.md.
+DECISION:     1. The golden set is evaluation/golden.yaml, as the code reads it: a YAML list of id, question, optional kind, expect_text, optional expect_doc, optional note.
+                 A chunk is relevant when its text contains every expect_text substring, case-insensitive.
+              2. llm-ab-test is a component in .claude/PROJECT.json, stage AWAITING-REVIEW, code evaluation/ab_llm.py.
+              3. The production query-api accepts admin PDF uploads (POST /documents) and serves stored PDFs (GET /documents/{doc_id}/pdf).
+                 SEC-1, SEC-2, SEC-3, SEC-6, SEC-9, and SEC-11 apply without conditions.
+OPTIONS:      Item 1: (a) the code format, (b) the spec format. Item 3: (a) uploads in production, (b) ingest only through make ingest.
+CHOSEN:       Item 1 (a): "prioritize the code". Item 3 (a): captain's choice.
+COST:         Item 1: no graded relevance, so ndcg@5 in eval.md has only binary grades until the YAML gets a grade key.
+              Item 3: the API process takes untrusted input, so SEC-1 to SEC-3 become blockers for the first public deploy.
+DOOR:         two-way
+CLASS:        HAND
+VERIFIED:     2026-12-02: evaluation/run_eval.py reads golden.yaml with expect_text and skips kind unanswerable; evaluation/ab_llm.py exists.
+REVISIT_IF:   The eval needs graded relevance, or uploads move to a separate admin service.
+```
